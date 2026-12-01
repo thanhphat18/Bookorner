@@ -1,27 +1,48 @@
 import { useState } from "react";
+import type { AuthorService } from "./application/services/AuthorService";
 import type { BookService } from "./application/services/BookService";
 import type { LibraryService } from "./application/services/LibraryService";
+import { AppNavigation, type NavigationDestination } from "./ui/components/AppNavigation";
+import { AuthorsPage } from "./ui/pages/AuthorsPage";
 import { BookBoardPage } from "./ui/pages/BookBoardPage";
 import { BookFormPage } from "./ui/pages/BookFormPage";
 import { LibraryPage, type LibraryView } from "./ui/pages/LibraryPage";
+import { SettingsPage } from "./ui/pages/SettingsPage";
 import "./App.css";
 
 interface AppProps {
+  readonly authors: AuthorService;
   readonly library: LibraryService;
   readonly books: BookService;
 }
 
 type BookPage =
-  | { readonly kind: "library" }
+  | { readonly kind: "library" | "authors" | "settings" }
   | { readonly kind: "board"; readonly id: number }
   | { readonly kind: "editor"; readonly id: number | null; readonly returnToBoard: boolean };
 
-function App({ library, books }: AppProps) {
+function App({ library, books, authors }: AppProps) {
   const [page, setPage] = useState<BookPage>({ kind: "library" });
   const [view, setView] = useState<LibraryView>("grid");
 
+  const active = page.kind === "editor"
+    ? (page.id === null ? "add" : "library")
+    : page.kind === "board" ? "library" : page.kind;
+
+  function navigate(destination: NavigationDestination) {
+    if (destination === page.kind ||
+        (destination === "add" && page.kind === "editor" && page.id === null)) return;
+    setPage(destination === "add"
+      ? { kind: "editor", id: null, returnToBoard: false }
+      : { kind: destination });
+  }
+
   function renderPage() {
     switch (page.kind) {
+      case "authors":
+        return <AuthorsPage service={authors} />;
+      case "settings":
+        return <SettingsPage />;
       case "board":
         return <BookBoardPage
           key={page.id}
@@ -36,9 +57,12 @@ function App({ library, books }: AppProps) {
           key={page.id ?? "new"}
           service={books}
           bookId={page.id}
-          onClose={() => setPage(page.returnToBoard && page.id !== null
-            ? { kind: "board", id: page.id }
-            : { kind: "library" })}
+          onClose={() => setPage((current) => {
+            if (current !== page) return current;
+            return page.returnToBoard && page.id !== null
+              ? { kind: "board", id: page.id }
+              : { kind: "library" };
+          })}
         />;
       case "library":
         return <LibraryPage
@@ -53,12 +77,15 @@ function App({ library, books }: AppProps) {
   }
 
   return (
-    <main className="min-h-screen bg-slate-50 px-5 py-8 text-slate-900 sm:px-8 dark:bg-slate-950 dark:text-slate-100">
-      <div className="mx-auto max-w-5xl">
-        <h1 className="mb-7 text-xl font-semibold tracking-tight text-indigo-800 dark:text-indigo-200">Bookorner</h1>
-        {renderPage()}
+    <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+      <div className="mx-auto max-w-7xl sm:grid sm:min-h-screen sm:grid-cols-[11rem_minmax(0,1fr)]">
+        <aside className="border-b border-slate-200 p-4 sm:border-r sm:border-b-0 dark:border-slate-800">
+          <h1 className="mb-4 px-3 text-xl font-semibold tracking-tight text-indigo-800 dark:text-indigo-200">Bookorner</h1>
+          <AppNavigation active={active} onNavigate={navigate} />
+        </aside>
+        <main className="min-w-0 px-5 py-8 sm:px-8">{renderPage()}</main>
       </div>
-    </main>
+    </div>
   );
 }
 

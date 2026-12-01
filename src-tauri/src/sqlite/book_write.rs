@@ -95,7 +95,7 @@ mod tests {
     use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 
     #[test]
-    fn native_save_command_accepts_create_and_update_payloads() {
+    fn native_save_command_persists_ten_books_across_app_restarts() {
         use serde_json::Value;
         use tauri::{
             Manager, WebviewWindowBuilder,
@@ -107,15 +107,18 @@ mod tests {
         use tauri_plugin_sql::{DbInstances, DbPool};
 
         let directory = tempfile::tempdir().unwrap();
-        let mut context = mock_context(noop_assets());
-        let config = context.config_mut();
-        config.app.app_directories_override =
-            Some(AppDirectoriesOverride::Root(directory.path().to_path_buf()));
-        config
-            .plugins
-            .0
-            .insert("sql".into(), json!({ "preload": [super::DATABASE_URL] }));
-        let app = crate::register_app(mock_builder()).build(context).unwrap();
+        let boot_app = || {
+            let mut context = mock_context(noop_assets());
+            let config = context.config_mut();
+            config.app.app_directories_override =
+                Some(AppDirectoriesOverride::Root(directory.path().to_path_buf()));
+            config
+                .plugins
+                .0
+                .insert("sql".into(), json!({ "preload": [super::DATABASE_URL] }));
+            crate::register_app(mock_builder()).build(context).unwrap()
+        };
+        let app = boot_app();
         let webview = WebviewWindowBuilder::new(&app, "main", Default::default())
             .build()
             .unwrap();
@@ -140,9 +143,25 @@ mod tests {
             }).unwrap().deserialize::<Value>().unwrap()
             };
 
-        let created = submit(Value::Null, "Initial");
-        let id = created["id"].as_i64().unwrap();
-        assert_eq!(submit(json!(id), "Edited")["id"], id);
+        let ids: Vec<i64> = (1..=10)
+            .map(|number| {
+                let saved = submit(Value::Null, &format!("[TEST Phase 4] Book {number:02}"));
+                saved["id"].as_i64().unwrap()
+            })
+            .collect();
+        let id = ids[0];
+        assert_eq!(submit(json!(id), "[TEST Phase 4] Edited book")["id"], id);
+
+        tauri::async_runtime::block_on(async {
+            let state = app.state::<DbInstances>();
+            let pools = state.0.read().await;
+            let DbPool::Sqlite(pool) = &pools[super::DATABASE_URL];
+            pool.close().await;
+        });
+        drop(webview);
+        drop(app);
+
+        let app = boot_app();
 
         tauri::async_runtime::block_on(async {
             let state = app.state::<DbInstances>();
@@ -151,7 +170,17 @@ mod tests {
             let saved: (String, String) = sqlx::query_as(
                 "SELECT books.title, authors.name FROM books JOIN book_authors ON book_authors.book_id = books.id JOIN authors ON authors.id = book_authors.author_id WHERE books.id = ?",
             ).bind(id).fetch_one(pool).await.unwrap();
-            assert_eq!(saved, ("Edited".into(), "Ada".into()));
+            assert_eq!(saved, ("[TEST Phase 4] Edited book".into(), "Ada".into()));
+            let stored_ids: Vec<i64> = sqlx::query_scalar("SELECT id FROM books ORDER BY id")
+                .fetch_all(pool)
+                .await
+                .unwrap();
+            assert_eq!(stored_ids, ids);
+            let total_authors: i64 = sqlx::query_scalar("SELECT count(*) FROM authors")
+                .fetch_one(pool)
+                .await
+                .unwrap();
+            assert_eq!(total_authors, 1);
             pool.close().await;
         });
     }
