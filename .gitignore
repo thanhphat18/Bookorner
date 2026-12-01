@@ -1,0 +1,53 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Vitest reports and artifacts
+.vitest/
+
+# Generated test and TypeScript output
+coverage/
+*.tsbuildinfo
+
+# Local application data and backups
+/data/
+/covers/
+/backups/
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+
+# Local secrets and signing credentials
+.env
+.env.*
+.npmrc
+secrets/
+*.key
+*.pem
+*.p8
+*.p12
+*.pfx
