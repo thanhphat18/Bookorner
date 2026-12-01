@@ -3,46 +3,61 @@ pub(crate) mod tag_write;
 
 use std::{error::Error, io};
 
-use sqlx::SqlitePool;
 use sqlx::sqlite::SqliteJournalMode;
+use sqlx::{
+    SqlStr, SqlitePool,
+    migrate::{Migration, MigrationType, Migrator},
+};
 use tauri::{Builder, Manager, Runtime, async_runtime, plugin};
-use tauri_plugin_sql::{DbInstances, DbPool, Migration, MigrationKind};
+use tauri_plugin_sql::{DbInstances, DbPool};
+
+mod migration_backup;
 
 const DATABASE_URL: &str = "sqlite:bookorner.db";
 
 pub(crate) fn register<R: Runtime>(builder: Builder<R>) -> Builder<R> {
-    let migrations = vec![
-        Migration {
-            version: 1,
-            description: "initial_schema",
-            sql: include_str!("../../src/infrastructure/sqlite/migrations/001_initial_schema.sql"),
-            kind: MigrationKind::Up,
-        },
-        Migration {
-            version: 2,
-            description: "book_search",
-            sql: include_str!("../../src/infrastructure/sqlite/migrations/002_book_search.sql"),
-            kind: MigrationKind::Up,
-        },
-    ];
+    let migrations = Migrator::with_migrations(vec![
+        Migration::new(
+            1,
+            "initial_schema".into(),
+            MigrationType::ReversibleUp,
+            SqlStr::from_static(include_str!(
+                "../../src/infrastructure/sqlite/migrations/001_initial_schema.sql"
+            )),
+            false,
+        ),
+        Migration::new(
+            2,
+            "book_search".into(),
+            MigrationType::ReversibleUp,
+            SqlStr::from_static(include_str!(
+                "../../src/infrastructure/sqlite/migrations/002_book_search.sql"
+            )),
+            false,
+        ),
+    ]);
 
+    register_with_migrator(builder, migrations)
+}
+
+fn register_with_migrator<R: Runtime>(builder: Builder<R>, migrations: Migrator) -> Builder<R> {
     builder
-        .plugin(
-            tauri_plugin_sql::Builder::default()
-                .add_migrations(DATABASE_URL, migrations)
-                .build(),
-        )
-        // Run after SQL preload and before the app creates its windows.
+        // Preload connections only. All schema changes go through the backup safeguard.
+        .plugin(tauri_plugin_sql::Builder::default().build())
         .plugin(
             plugin::Builder::<R, ()>::new("bookorner-sqlite")
-                .setup(|app, _| {
-                    async_runtime::block_on(configure_pool(&app.state::<DbInstances>()))
+                .setup(move |app, _| {
+                    async_runtime::block_on(async {
+                        let instances = app.state::<DbInstances>();
+                        let pool = configure_pool(&instances).await?;
+                        migration_backup::run(&pool, &migrations).await
+                    })
                 })
                 .build(),
         )
 }
 
-async fn configure_pool(instances: &DbInstances) -> Result<(), Box<dyn Error>> {
+async fn configure_pool(instances: &DbInstances) -> Result<SqlitePool, Box<dyn Error>> {
     let mut pools = instances.0.write().await;
     let Some(DbPool::Sqlite(pool)) = pools.get_mut(DATABASE_URL) else {
         return Err(io::Error::other("Bookorner's SQLite database was not preloaded").into());
@@ -61,9 +76,9 @@ async fn configure_pool(instances: &DbInstances) -> Result<(), Box<dyn Error>> {
     pool.close().await;
     let configured_pool = pool_options.connect_with(connect_options).await?;
     verify_wal(&configured_pool).await?;
-    *pool = configured_pool;
+    *pool = configured_pool.clone();
 
-    Ok(())
+    Ok(configured_pool)
 }
 
 async fn verify_wal(pool: &SqlitePool) -> Result<(), Box<dyn Error>> {
