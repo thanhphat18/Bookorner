@@ -1,3 +1,4 @@
+pub(crate) mod author_write;
 pub(crate) mod book_write;
 pub(crate) mod cover_write;
 pub(crate) mod tag_write;

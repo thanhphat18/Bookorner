@@ -44,7 +44,9 @@ export function createLibraryService(): LibraryService {
 }
 
 export function createAuthorService(): AuthorService {
-  return new AuthorService(new SqliteAuthorRepository(createDatabase()));
+  return new AuthorService(new SqliteAuthorRepository(createDatabase(), (sourceId, targetId) =>
+    invoke("merge_authors", { sourceId, targetId }),
+  ));
 }
 
 export function createNoteService(): NoteService {

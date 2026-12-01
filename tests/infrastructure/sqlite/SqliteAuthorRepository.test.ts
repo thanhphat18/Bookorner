@@ -1,17 +1,47 @@
+import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { expect, test, vi } from "vitest";
 import { Author } from "../../../src/domain/entities/Author";
+import type { Database } from "../../../src/infrastructure/sqlite/Database";
 import { SqliteAuthorRepository } from "../../../src/infrastructure/sqlite/SqliteAuthorRepository";
+import initialSchema from "../../../src/infrastructure/sqlite/migrations/001_initial_schema.sql?raw";
 
-test("hydrates ordered saved authors and their nullable metadata", async () => {
-  const select = vi.fn().mockResolvedValue([
-    { id: 2, name: "Ada", bio: null, born_year: 1815, died_year: null, nationality: null },
-    { id: 1, name: "Grace", bio: null, born_year: null, died_year: null, nationality: null },
-  ]);
-  const authors = await new SqliteAuthorRepository({ select }).list();
+test("lists zero and multiple books, reads profiles and edits metadata without affecting book associations", async () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    db.exec(initialSchema);
+    db.exec(`
+      INSERT INTO books(id, title) VALUES (1, 'Zebra'), (2, 'Apple');
+      INSERT INTO authors(id, name, born_year) VALUES (1, 'Grace', NULL), (2, 'Ada', 1815);
+      INSERT INTO book_authors VALUES (1, 2), (2, 2);
+    `);
+    const select: Database["select"] = async <Row>(sql: string, parameters: unknown[] = []) =>
+      db.prepare(sql).all(...parameters as SQLInputValue[]) as Row[];
+    const execute: Database["execute"] = async (sql, parameters = []) => ({
+      rowsAffected: Number(db.prepare(sql).run(...parameters as SQLInputValue[]).changes),
+    });
+    const authors = new SqliteAuthorRepository({ select, execute }, vi.fn());
 
-  expect(authors).toEqual([
-    new Author(2, "Ada", null, 1815),
-    new Author(1, "Grace"),
-  ]);
-  expect(select).toHaveBeenCalledWith(expect.stringContaining("ORDER BY name COLLATE NOCASE, id"));
+    expect(await authors.list()).toEqual([
+      { author: new Author(2, "Ada", null, 1815), bookCount: 2 },
+      { author: new Author(1, "Grace"), bookCount: 0 },
+    ]);
+    expect((await authors.findById(1))?.books).toEqual([]);
+    expect(await authors.findById(3)).toBeNull();
+    await expect(authors.update(new Author(2, "Grace"))).rejects.toThrow("already in use");
+    const revised = new Author(2, "Ada Lovelace", "Biography", 1815, 1852, "British");
+    await authors.update(revised);
+    expect(await authors.findById(2)).toEqual({
+      author: revised, books: [{ id: 2, title: "Apple" }, { id: 1, title: "Zebra" }],
+    });
+  } finally {
+    db.close();
+  }
+});
+
+test("validates edits without rejecting legacy values on hydration", () => {
+  const input = { name: " Ada ", bio: "   ", nationality: " British ", bornYear: "1815", diedYear: "1852" };
+  expect(Author.fromInput(1, input)).toEqual(new Author(1, "Ada", null, 1815, 1852, "British"));
+  expect(() => Author.fromInput(1, { ...input, diedYear: "1814" })).toThrow(/death year/i);
+  expect(() => Author.fromInput(1, { ...input, bornYear: "18.5" })).toThrow(/enter a year/i);
+  expect(() => new Author(2, "Legacy", null, 2001, 1999)).not.toThrow();
 });

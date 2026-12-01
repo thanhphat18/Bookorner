@@ -9,6 +9,7 @@ import type { NoteService } from "./application/services/NoteService";
 import type { ReviewService } from "./application/services/ReviewService";
 import type { TagService } from "./application/services/TagService";
 import { AppNavigation, type NavigationDestination } from "./ui/components/AppNavigation";
+import { AuthorPage } from "./ui/pages/AuthorPage";
 import { AuthorsPage } from "./ui/pages/AuthorsPage";
 import { BookBoardPage } from "./ui/pages/BookBoardPage";
 import { BookFormPage } from "./ui/pages/BookFormPage";
@@ -28,7 +29,7 @@ interface AppProps {
 
 type BookPage =
   | { readonly kind: "library" | "authors" | "settings" }
-  | { readonly kind: "board"; readonly id: number }
+  | { readonly kind: "board" | "author"; readonly id: number }
   | { readonly kind: "editor"; readonly id: number | null; readonly returnToBoard: boolean };
 
 function App({ library, books, authors, notes, reviews, tags, covers }: AppProps) {
@@ -40,7 +41,7 @@ function App({ library, books, authors, notes, reviews, tags, covers }: AppProps
 
   const active = page.kind === "editor"
     ? (page.id === null ? "add" : "library")
-    : page.kind === "board" ? "library" : page.kind;
+    : page.kind === "board" ? "library" : page.kind === "author" ? "authors" : page.kind;
 
   function navigate(destination: NavigationDestination) {
     if (destination === page.kind ||
@@ -59,7 +60,16 @@ function App({ library, books, authors, notes, reviews, tags, covers }: AppProps
   function renderPage() {
     switch (page.kind) {
       case "authors":
-        return <AuthorsPage service={authors} />;
+        return <AuthorsPage service={authors} onOpen={(id) => setPage({ kind: "author", id })} />;
+      case "author":
+        return <AuthorPage
+          key={page.id}
+          service={authors}
+          authorId={page.id}
+          onBack={() => setPage({ kind: "authors" })}
+          onMerged={(id) => setPage((current) => current === page ? { kind: "author", id } : current)}
+          onOpenBook={(id) => setPage({ kind: "board", id })}
+        />;
       case "settings":
         return <SettingsPage covers={covers} />;
       case "board":

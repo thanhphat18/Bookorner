@@ -1,9 +1,12 @@
 import { useEffect, useState } from "react";
 import type { AuthorService } from "../../application/services/AuthorService";
-import type { Author } from "../../domain/entities/Author";
+import type { AuthorSummary } from "../../application/ports/AuthorRepository";
 
-export function AuthorsPage({ service }: { readonly service: AuthorService }) {
-  const [authors, setAuthors] = useState<readonly Author[] | null>(null);
+export function AuthorsPage({ service, onOpen }: {
+  readonly service: AuthorService;
+  readonly onOpen: (id: number) => void;
+}) {
+  const [authors, setAuthors] = useState<readonly AuthorSummary[] | null>(null);
   const [error, setError] = useState(false);
 
   useEffect(() => {
@@ -23,8 +26,13 @@ export function AuthorsPage({ service }: { readonly service: AuthorService }) {
       {authors?.length === 0 && <p className="mt-4">Authors appear here when you save a book with an author.</p>}
       {authors && authors.length > 0 && (
         <ul className="mt-5 divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white dark:divide-slate-700 dark:border-slate-800 dark:bg-slate-900">
-          {authors.map((author) => (
-            <li key={author.id} className="wrap-break-word px-4 py-3 font-medium">{author.name}</li>
+          {authors.map(({ author, bookCount }) => (
+            <li key={author.id} className="flex items-center justify-between gap-4 px-4 py-3">
+              <button type="button" onClick={() => onOpen(author.id)} className="wrap-break-word text-left font-medium underline">
+                {author.name}
+              </button>
+              <span className="shrink-0 text-sm">{bookCount} {bookCount === 1 ? "book" : "books"}</span>
+            </li>
           ))}
         </ul>
       )}

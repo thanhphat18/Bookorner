@@ -15,6 +15,7 @@ fn register_app<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder
         )))
         .invoke_handler(tauri::generate_handler![
             greet,
+            sqlite::author_write::merge_authors,
             sqlite::book_write::save_book,
             sqlite::tag_write::attach_book_tag,
             covers::pick_cover,
