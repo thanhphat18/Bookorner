@@ -1,5 +1,6 @@
-import type { LibraryBook, LibraryRepository } from "../../application/ports/LibraryRepository";
+import type { LibraryBook, LibraryFacetOptions, LibraryQuery, LibraryRepository } from "../../application/ports/LibraryRepository";
 import type { Database } from "./Database";
+import { libraryQuery } from "./libraryQuery";
 
 interface LibraryRow {
   readonly id: number;
@@ -7,6 +8,7 @@ interface LibraryRow {
   readonly status: LibraryBook["status"];
   readonly rating: number | null;
   readonly author_name: string | null;
+  readonly snippet?: string;
 }
 
 type GroupedBook = Omit<LibraryBook, "authorNames"> & { readonly authorNames: string[] };
@@ -14,14 +16,9 @@ type GroupedBook = Omit<LibraryBook, "authorNames"> & { readonly authorNames: st
 export class SqliteLibraryRepository implements LibraryRepository {
   constructor(private readonly database: Pick<Database, "select">) {}
 
-  async list(): Promise<readonly LibraryBook[]> {
-    const rows = await this.database.select<LibraryRow>(
-      `SELECT books.id, books.title, books.status, books.rating, authors.name AS author_name
-       FROM books
-       LEFT JOIN book_authors ON book_authors.book_id = books.id
-       LEFT JOIN authors ON authors.id = book_authors.author_id
-       ORDER BY books.id, authors.name COLLATE NOCASE, authors.id`,
-    );
+  async list(query?: LibraryQuery): Promise<readonly LibraryBook[]> {
+    const { sql, parameters } = libraryQuery(query);
+    const rows = await this.database.select<LibraryRow>(sql, parameters);
 
     const books = new Map<number, GroupedBook>();
     for (const row of rows) {
@@ -33,6 +30,7 @@ export class SqliteLibraryRepository implements LibraryRepository {
           status: row.status,
           rating: row.rating,
           authorNames: [],
+          ...(row.snippet === undefined ? {} : { snippet: row.snippet }),
         };
         books.set(row.id, book);
       }
@@ -41,5 +39,23 @@ export class SqliteLibraryRepository implements LibraryRepository {
     }
 
     return [...books.values()];
+  }
+
+  async facetOptions(): Promise<LibraryFacetOptions> {
+    const rows = await this.database.select<{ kind: "genre" | "tag" | "year"; value: number; label: string | null }>(
+      `SELECT tags.kind AS kind, tags.id AS value, tags.name AS label FROM tags
+       UNION ALL
+       SELECT DISTINCT 'year', published_year, NULL FROM books WHERE published_year IS NOT NULL
+       ORDER BY kind, label COLLATE NOCASE, value DESC`,
+    );
+    const genre = [];
+    const tag = [];
+    const year = [];
+    for (const { kind, value, label } of rows) {
+      if (kind === "year") year.push(value);
+      if (kind === "genre" && label !== null) genre.push({ id: value, label });
+      if (kind === "tag" && label !== null) tag.push({ id: value, label });
+    }
+    return { genre, tag, year };
   }
 }

@@ -115,6 +115,15 @@ async fn assert_cascades(writer: &mut SqliteConnection, deleter: &mut SqliteConn
     .await
     .unwrap();
 
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT rowid FROM book_search WHERE book_search MATCH ?")
+            .bind("note")
+            .fetch_one(&mut *deleter)
+            .await
+            .unwrap(),
+        1
+    );
+
     let deleted = sqlx::query("DELETE FROM books WHERE id = 1")
         .execute(deleter)
         .await
@@ -135,4 +144,12 @@ async fn assert_cascades(writer: &mut SqliteConnection, deleter: &mut SqliteConn
     .await
     .unwrap();
     assert_eq!(counts, (0, 0, 0, 0, 1, 1, 1));
+    assert!(
+        sqlx::query_scalar::<_, i64>("SELECT rowid FROM book_search WHERE book_search MATCH ?")
+            .bind("note")
+            .fetch_optional(&mut *writer)
+            .await
+            .unwrap()
+            .is_none()
+    );
 }

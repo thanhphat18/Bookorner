@@ -11,17 +11,25 @@ use tauri_plugin_sql::{DbInstances, DbPool, Migration, MigrationKind};
 const DATABASE_URL: &str = "sqlite:bookorner.db";
 
 pub(crate) fn register<R: Runtime>(builder: Builder<R>) -> Builder<R> {
-    let migration = Migration {
-        version: 1,
-        description: "initial_schema",
-        sql: include_str!("../../src/infrastructure/sqlite/migrations/001_initial_schema.sql"),
-        kind: MigrationKind::Up,
-    };
+    let migrations = vec![
+        Migration {
+            version: 1,
+            description: "initial_schema",
+            sql: include_str!("../../src/infrastructure/sqlite/migrations/001_initial_schema.sql"),
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 2,
+            description: "book_search",
+            sql: include_str!("../../src/infrastructure/sqlite/migrations/002_book_search.sql"),
+            kind: MigrationKind::Up,
+        },
+    ];
 
     builder
         .plugin(
             tauri_plugin_sql::Builder::default()
-                .add_migrations(DATABASE_URL, vec![migration])
+                .add_migrations(DATABASE_URL, migrations)
                 .build(),
         )
         // Run after SQL preload and before the app creates its windows.
