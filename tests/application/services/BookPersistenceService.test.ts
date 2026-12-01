@@ -1,13 +1,13 @@
 import { expect, test, vi } from "vitest";
-import type { BookRepository } from "../../../src/application/ports/BookRepository";
+import type { BookPersistenceRepository } from "../../../src/application/ports/BookPersistenceRepository";
 import { BookPersistenceService } from "../../../src/application/services/BookPersistenceService";
 import { StorageError } from "../../../src/domain/errors/StorageError";
 import { ValidationError } from "../../../src/domain/errors/ValidationError";
 
 function createSubject() {
   const books = {
-    insert: vi.fn<BookRepository["insert"]>(),
-    list: vi.fn<BookRepository["list"]>(),
+    insert: vi.fn<BookPersistenceRepository["insert"]>(),
+    list: vi.fn<BookPersistenceRepository["list"]>(),
   };
   return { books, service: new BookPersistenceService(books) };
 }

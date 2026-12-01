@@ -1,9 +1,9 @@
-export interface BookRecord {
-  readonly id: number;
-  readonly title: string;
-}
+import type { Book } from "../../domain/entities/Book";
 
 export interface BookRepository {
-  insert(title: string): Promise<BookRecord>;
-  list(): Promise<BookRecord[]>;
+  list(): Promise<readonly Book[]>;
+  findById(id: number): Promise<Book | null>;
+  insert(book: Book): Promise<Book>;
+  update(id: number, book: Book): Promise<Book | null>;
+  delete(id: number): Promise<boolean>;
 }

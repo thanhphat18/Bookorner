@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import type { BookRecord } from "../../application/ports/BookRepository";
+import type { BookRecord } from "../../application/ports/BookPersistenceRepository";
 import type { BookPersistenceService } from "../../application/services/BookPersistenceService";
 
 interface BookPersistenceDemoProps {

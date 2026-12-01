@@ -1,8 +1,8 @@
-import type { BookRecord, BookRepository } from "../../application/ports/BookRepository";
+import type { BookRecord, BookPersistenceRepository } from "../../application/ports/BookPersistenceRepository";
 import { StorageError } from "../../domain/errors/StorageError";
 import type { Database } from "./Database";
 
-export class SqliteBookRepository implements BookRepository {
+export class SqliteBookRepository implements BookPersistenceRepository {
   constructor(private readonly database: Pick<Database, "execute" | "select">) {}
 
   async insert(title: string): Promise<BookRecord> {

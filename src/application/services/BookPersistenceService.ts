@@ -1,8 +1,8 @@
 import { ValidationError } from "../../domain/errors/ValidationError";
-import type { BookRecord, BookRepository } from "../ports/BookRepository";
+import type { BookRecord, BookPersistenceRepository } from "../ports/BookPersistenceRepository";
 
 export class BookPersistenceService {
-  constructor(private readonly books: BookRepository) {}
+  constructor(private readonly books: BookPersistenceRepository) {}
 
   async save(title: string): Promise<BookRecord> {
     const trimmedTitle = title.trim();
