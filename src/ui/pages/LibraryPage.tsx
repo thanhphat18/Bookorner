@@ -9,13 +9,14 @@ interface LibraryPageProps {
   readonly service: LibraryService;
   readonly view: LibraryView;
   readonly onViewChange: (view: LibraryView) => void;
+  readonly onOpen: (id: number) => void;
   readonly onEdit: (id: number) => void;
   readonly onAdd: () => void;
 }
 
 const addButton = "rounded-lg bg-indigo-700 px-4 py-2 font-semibold text-white hover:bg-indigo-800";
 
-export function LibraryPage({ service, view, onViewChange, onAdd, onEdit }: LibraryPageProps) {
+export function LibraryPage({ service, view, onViewChange, onAdd, onOpen, onEdit }: LibraryPageProps) {
   const [books, setBooks] = useState<readonly LibraryBook[] | null>(null);
   const [error, setError] = useState(false);
 
@@ -74,7 +75,15 @@ export function LibraryPage({ service, view, onViewChange, onAdd, onEdit }: Libr
             ? "mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
             : "mt-6 divide-y divide-slate-200 rounded-2xl border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900"}
         >
-          {books.map((book) => <LibraryBookCard key={book.id} book={book} compact={view === "list"} onEdit={() => onEdit(book.id)} />)}
+          {books.map((book) => (
+            <LibraryBookCard
+              key={book.id}
+              book={book}
+              compact={view === "list"}
+              onOpen={() => onOpen(book.id)}
+              onEdit={() => onEdit(book.id)}
+            />
+          ))}
         </ul>
       )}
     </section>
