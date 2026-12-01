@@ -3,6 +3,7 @@ import TauriDatabase from "@tauri-apps/plugin-sql";
 import type { BookRepository } from "../application/ports/BookRepository";
 import { AuthorService } from "../application/services/AuthorService";
 import { CoverService } from "../application/services/CoverService";
+import { BookConnectionService } from "../application/services/BookConnectionService";
 import { BookService } from "../application/services/BookService";
 import { LibraryService } from "../application/services/LibraryService";
 import { NoteService } from "../application/services/NoteService";
@@ -15,6 +16,7 @@ import { SqliteReviewRepository } from "./sqlite/SqliteReviewRepository";
 import { SqliteTagRepository } from "./sqlite/SqliteTagRepository";
 import { Database } from "./sqlite/Database";
 import { SqliteAuthorRepository } from "./sqlite/SqliteAuthorRepository";
+import { SqliteBookConnectionRepository } from "./sqlite/SqliteBookConnectionRepository";
 import { SqliteBookRepository } from "./sqlite/SqliteBookRepository";
 import { SqliteLibraryRepository } from "./sqlite/SqliteLibraryRepository";
 
@@ -33,6 +35,10 @@ export function createBookRepository(): BookRepository {
 
 export function createBookService(): BookService {
   return new BookService(createBookRepository());
+}
+
+export function createBookConnectionService(): BookConnectionService {
+  return new BookConnectionService(new SqliteBookConnectionRepository(createDatabase()));
 }
 
 export function createCoverService(): CoverService {

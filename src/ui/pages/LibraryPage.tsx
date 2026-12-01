@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import type { BookConnectionService } from "../../application/services/BookConnectionService";
 import type { CoverService } from "../../application/services/CoverService";
 import type { LibraryBook, LibraryFacetOptions } from "../../application/ports/LibraryRepository";
 import type { LibraryService } from "../../application/services/LibraryService";
@@ -7,10 +8,13 @@ import type { BookFilters } from "../../domain/specifications/BookSpecification"
 import { LibraryControls } from "../components/LibraryControls";
 import { LibraryBookCard } from "../components/LibraryBookCard";
 
+import { ReadNextShelf } from "../components/ReadNextShelf";
+
 export type LibraryView = "grid" | "list";
 
 interface LibraryPageProps {
   readonly covers: CoverService;
+  readonly connections: BookConnectionService | undefined;
   readonly service: LibraryService;
   readonly view: LibraryView;
   readonly search: string;
@@ -29,7 +33,7 @@ interface LibraryPageProps {
 const addButton = "rounded-lg bg-indigo-700 px-4 py-2 font-semibold text-white hover:bg-indigo-800";
 
 export function LibraryPage({
-  service, covers, view, onViewChange, onAdd, onOpen, onEdit, onDelete, search, onSearch, filters, onFilters, sort, onSort,
+  service, covers, connections, view, onViewChange, onAdd, onOpen, onEdit, onDelete, search, onSearch, filters, onFilters, sort, onSort,
 }: LibraryPageProps) {
   const [books, setBooks] = useState<readonly LibraryBook[] | null>(null);
   const [error, setError] = useState(false);
@@ -117,6 +121,8 @@ export function LibraryPage({
       <LibraryControls searchInput={searchInput} search={search} onSearch={onSearch} filters={filters}
         onFilters={onFilters} facets={facets} sort={sort} onSort={onSort} />
       {facetError && <p role="status" className="mt-2 text-sm">Could not load genres, tags and years.</p>}
+
+      {connections && <ReadNextShelf service={connections} onOpen={onOpen} />}
 
       <p role="status" className="sr-only">{announcement}</p>
       {error && <p role="alert" className="mt-6">Could not load your books. Reopen Bookorner and try again.</p>}

@@ -3,6 +3,7 @@ import type { ReviewDraft } from "../../application/ports/ReviewRepository";
 import type { NoteService } from "../../application/services/NoteService";
 import type { ReviewService } from "../../application/services/ReviewService";
 import type { TagService } from "../../application/services/TagService";
+import type { BookConnectionService } from "../../application/services/BookConnectionService";
 import type { BookService } from "../../application/services/BookService";
 import type { Book } from "../../domain/entities/Book";
 import { NotFoundError } from "../../domain/errors/NotFoundError";
@@ -12,6 +13,7 @@ import { BookMetadata, formatLabels, sourceTypeLabels } from "../components/Book
 import { DeleteBookButton } from "../components/DeleteBookButton";
 
 import { NotesPanel } from "../components/NotesPanel";
+import { RelatedBooks } from "../components/RelatedBooks";
 import { ReviewPanel } from "../components/ReviewPanel";
 import { TagsPanel } from "../components/TagsPanel";
 
@@ -30,6 +32,8 @@ interface BookBoardPageProps {
   readonly reviews: ReviewService;
   readonly tags: TagService;
   readonly bookId: number;
+  readonly connections: BookConnectionService | undefined;
+  readonly onOpenBook: (id: number) => void;
   readonly onBack: () => void;
   readonly onDelete: () => Promise<void>;
   readonly onDeleted: () => void;
@@ -47,7 +51,7 @@ function OverviewField({ title, text }: { readonly title: string; readonly text:
   );
 }
 
-export function BookBoardPage({ service, covers, notes, reviews, tags, bookId, onBack, onEdit, onDelete, onDeleted }: BookBoardPageProps) {
+export function BookBoardPage({ service, covers, notes, reviews, tags, bookId, connections, onOpenBook, onBack, onEdit, onDelete, onDeleted }: BookBoardPageProps) {
   const back = useRef<HTMLButtonElement>(null);
   const [book, setBook] = useState<Book | null>(null);
   const [error, setError] = useState("");
@@ -127,6 +131,7 @@ export function BookBoardPage({ service, covers, notes, reviews, tags, bookId, o
               <OverviewField title="Context" text={book.details.context} />
               {book.details.keyTakeaway && <OverviewField title="Key takeaway" text={book.details.keyTakeaway} />}
               <TagsPanel service={tags} bookId={bookId} />
+              {connections && <RelatedBooks service={connections} bookId={bookId} onOpen={onOpenBook} />}
             </div>
           </section>
           <div id="book-panel-notes" role="tabpanel" aria-labelledby="book-tab-notes" hidden={tab !== "notes"} tabIndex={0} className="mt-5">

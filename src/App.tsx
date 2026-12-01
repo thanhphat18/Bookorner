@@ -3,6 +3,7 @@ import type { BookFilters } from "./domain/specifications/BookSpecification";
 import { defaultLibrarySort } from "./ui/components/LibraryControls";
 import type { AuthorService } from "./application/services/AuthorService";
 import type { CoverService } from "./application/services/CoverService";
+import type { BookConnectionService } from "./application/services/BookConnectionService";
 import type { BookService } from "./application/services/BookService";
 import type { LibraryService } from "./application/services/LibraryService";
 import type { NoteService } from "./application/services/NoteService";
@@ -21,6 +22,7 @@ interface AppProps {
   readonly authors: AuthorService;
   readonly library: LibraryService;
   readonly books: BookService;
+  readonly connections: BookConnectionService;
   readonly covers: CoverService;
   readonly notes: NoteService;
   readonly reviews: ReviewService;
@@ -32,7 +34,12 @@ type BookPage =
   | { readonly kind: "board" | "author"; readonly id: number }
   | { readonly kind: "editor"; readonly id: number | null; readonly returnToBoard: boolean };
 
-function App({ library, books, authors, notes, reviews, tags, covers }: AppProps) {
+const connectionsPreference = "bookorner.related-books.enabled";
+
+function App({ library, books, authors, notes, reviews, tags, covers, connections }: AppProps) {
+  const [connectionsEnabled, setConnectionsEnabled] = useState(() =>
+    window.localStorage.getItem(connectionsPreference) === "true",
+  );
   const [page, setPage] = useState<BookPage>({ kind: "library" });
   const [view, setView] = useState<LibraryView>("grid");
   const [search, setSearch] = useState("");
@@ -42,6 +49,11 @@ function App({ library, books, authors, notes, reviews, tags, covers }: AppProps
   const active = page.kind === "editor"
     ? (page.id === null ? "add" : "library")
     : page.kind === "board" ? "library" : page.kind === "author" ? "authors" : page.kind;
+
+  function changeConnectionsPreference(enabled: boolean) {
+    window.localStorage.setItem(connectionsPreference, String(enabled));
+    setConnectionsEnabled(enabled);
+  }
 
   function navigate(destination: NavigationDestination) {
     if (destination === page.kind ||
@@ -54,6 +66,7 @@ function App({ library, books, authors, notes, reviews, tags, covers }: AppProps
   async function deleteBook(id: number) {
     const { identity } = await books.get(id);
     await books.delete(id);
+    connections.bookDeleted();
     if (identity) reviews.discard(identity);
   }
 
@@ -71,13 +84,16 @@ function App({ library, books, authors, notes, reviews, tags, covers }: AppProps
           onOpenBook={(id) => setPage({ kind: "board", id })}
         />;
       case "settings":
-        return <SettingsPage covers={covers} />;
+        return <SettingsPage covers={covers} connectionsEnabled={connectionsEnabled}
+          onConnectionsChange={changeConnectionsPreference} />;
       case "board":
         return <BookBoardPage
           key={page.id}
           service={books}
           covers={covers}
           notes={notes} reviews={reviews} tags={tags}
+          connections={connectionsEnabled ? connections : undefined}
+          onOpenBook={(id) => setPage({ kind: "board", id })}
           bookId={page.id}
           onBack={() => setPage({ kind: "library" })}
           onDelete={() => deleteBook(page.id)}
@@ -100,6 +116,7 @@ function App({ library, books, authors, notes, reviews, tags, covers }: AppProps
       case "library":
         return <LibraryPage
           service={library}
+          connections={connectionsEnabled ? connections : undefined}
           covers={covers}
           view={view}
           search={search}

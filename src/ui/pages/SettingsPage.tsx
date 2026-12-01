@@ -2,7 +2,11 @@ import { useState } from "react";
 import type { CoverCleanupReport } from "../../application/ports/CoverStorage";
 import type { CoverService } from "../../application/services/CoverService";
 
-export function SettingsPage({ covers }: { readonly covers: CoverService }) {
+export function SettingsPage({ covers, connectionsEnabled, onConnectionsChange }: {
+  readonly covers: CoverService;
+  readonly connectionsEnabled: boolean;
+  readonly onConnectionsChange: (enabled: boolean) => void;
+}) {
   const [cleaning, setCleaning] = useState(false);
   const [report, setReport] = useState<CoverCleanupReport | null>(null);
   const [error, setError] = useState(false);
@@ -29,6 +33,13 @@ export function SettingsPage({ covers }: { readonly covers: CoverService }) {
           <code>~/Library/Application Support/com.bookorner.app/bookorner.db</code>
         </dd>
       </dl>
+      <section aria-labelledby="reading-features" className="mt-5 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+        <h3 id="reading-features" className="font-semibold">Optional reading features</h3>
+        <label className="mt-2 flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={connectionsEnabled} onChange={(event) => onConnectionsChange(event.target.checked)} />
+          Enable Related Books and Read Next
+        </label>
+      </section>
       <section aria-labelledby="cover-storage-heading" className="mt-5 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
         <h3 id="cover-storage-heading" className="font-semibold">Cover storage</h3>
         <p className="mt-2 text-sm">Free disk space by removing saved cover files that no book uses.</p>
