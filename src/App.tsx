@@ -2,6 +2,9 @@ import { useState } from "react";
 import type { AuthorService } from "./application/services/AuthorService";
 import type { BookService } from "./application/services/BookService";
 import type { LibraryService } from "./application/services/LibraryService";
+import type { NoteService } from "./application/services/NoteService";
+import type { ReviewService } from "./application/services/ReviewService";
+import type { TagService } from "./application/services/TagService";
 import { AppNavigation, type NavigationDestination } from "./ui/components/AppNavigation";
 import { AuthorsPage } from "./ui/pages/AuthorsPage";
 import { BookBoardPage } from "./ui/pages/BookBoardPage";
@@ -14,6 +17,9 @@ interface AppProps {
   readonly authors: AuthorService;
   readonly library: LibraryService;
   readonly books: BookService;
+  readonly notes: NoteService;
+  readonly reviews: ReviewService;
+  readonly tags: TagService;
 }
 
 type BookPage =
@@ -21,7 +27,7 @@ type BookPage =
   | { readonly kind: "board"; readonly id: number }
   | { readonly kind: "editor"; readonly id: number | null; readonly returnToBoard: boolean };
 
-function App({ library, books, authors }: AppProps) {
+function App({ library, books, authors, notes, reviews, tags }: AppProps) {
   const [page, setPage] = useState<BookPage>({ kind: "library" });
   const [view, setView] = useState<LibraryView>("grid");
 
@@ -47,6 +53,7 @@ function App({ library, books, authors }: AppProps) {
         return <BookBoardPage
           key={page.id}
           service={books}
+          notes={notes} reviews={reviews} tags={tags}
           bookId={page.id}
           onBack={() => setPage({ kind: "library" })}
           onDeleted={() => setPage({ kind: "library" })}

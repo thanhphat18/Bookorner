@@ -9,7 +9,8 @@ fn greet(name: &str) -> String {
 fn register_app<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
     sqlite::register(builder).invoke_handler(tauri::generate_handler![
         greet,
-        sqlite::book_write::save_book
+        sqlite::book_write::save_book,
+        sqlite::tag_write::attach_book_tag
     ])
 }
 

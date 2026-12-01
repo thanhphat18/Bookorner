@@ -1,4 +1,5 @@
 pub(crate) mod book_write;
+pub(crate) mod tag_write;
 
 use std::{error::Error, io};
 

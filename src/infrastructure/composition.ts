@@ -4,6 +4,13 @@ import type { BookRepository } from "../application/ports/BookRepository";
 import { AuthorService } from "../application/services/AuthorService";
 import { BookService } from "../application/services/BookService";
 import { LibraryService } from "../application/services/LibraryService";
+import { NoteService } from "../application/services/NoteService";
+import { ReviewService } from "../application/services/ReviewService";
+import { TagService } from "../application/services/TagService";
+import { LocalReviewDraftStorage } from "./files/LocalReviewDraftStorage";
+import { SqliteNoteRepository } from "./sqlite/SqliteNoteRepository";
+import { SqliteReviewRepository } from "./sqlite/SqliteReviewRepository";
+import { SqliteTagRepository } from "./sqlite/SqliteTagRepository";
 import { Database } from "./sqlite/Database";
 import { SqliteAuthorRepository } from "./sqlite/SqliteAuthorRepository";
 import { SqliteBookRepository } from "./sqlite/SqliteBookRepository";
@@ -30,4 +37,18 @@ export function createLibraryService(): LibraryService {
 
 export function createAuthorService(): AuthorService {
   return new AuthorService(new SqliteAuthorRepository(createDatabase()));
+}
+
+export function createNoteService(): NoteService {
+  return new NoteService(new SqliteNoteRepository(createDatabase()));
+}
+
+export function createReviewService(): ReviewService {
+  return new ReviewService(new SqliteReviewRepository(createDatabase()), new LocalReviewDraftStorage(() => window.localStorage));
+}
+
+export function createTagService(): TagService {
+  return new TagService(new SqliteTagRepository(createDatabase(), (bookId, name, kind) =>
+    invoke("attach_book_tag", { bookId, name, kind }),
+  ));
 }
