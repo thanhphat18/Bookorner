@@ -140,7 +140,7 @@ async fn assert_cascades(writer: &mut SqliteConnection, deleter: &mut SqliteConn
             (SELECT count(*) FROM authors WHERE id = 1),
             (SELECT count(*) FROM tags WHERE id = 1)",
     )
-    .fetch_one(writer)
+    .fetch_one(&mut *writer)
     .await
     .unwrap();
     assert_eq!(counts, (0, 0, 0, 0, 1, 1, 1));
