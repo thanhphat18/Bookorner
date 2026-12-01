@@ -1,3 +1,5 @@
+pub(crate) mod book_write;
+
 use std::{error::Error, io};
 
 use sqlx::SqlitePool;

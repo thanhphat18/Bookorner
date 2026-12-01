@@ -1,28 +1,30 @@
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { afterEach, expect, test, vi } from "vitest";
-import { createBookRepository } from "../../src/infrastructure/composition";
+import { createBookService, createLibraryService } from "../../src/infrastructure/composition";
 
 afterEach(() => {
   clearMocks();
   vi.unstubAllGlobals();
 });
 
-test("wires inserts and reads to the preloaded SQLite connection", async () => {
+test("wires book writes to the native transaction and library reads to the preloaded SQLite connection", async () => {
   const book = { id: 7, title: "Bookorner" };
   vi.stubGlobal("window", {});
-  const invoke = vi.fn().mockReturnValueOnce([1, book.id]).mockReturnValueOnce([book]);
+  const invoke = vi.fn()
+    .mockReturnValueOnce({ id: book.id, createdAt: "2026-12-02", updatedAt: "2026-12-02" })
+    .mockReturnValueOnce([{ ...book, status: "want_to_read", rating: null, author_name: null }]);
   mockIPC(invoke);
-  const repository = createBookRepository();
 
-  await expect(repository.insert(book.title)).resolves.toEqual(book);
-  await expect(repository.list()).resolves.toEqual([book]);
-  expect(invoke).toHaveBeenCalledTimes(2);
-  expect(invoke).toHaveBeenNthCalledWith(1, "plugin:sql|execute", expect.objectContaining({
-    db: "sqlite:bookorner.db",
-    values: [book.title],
+  await expect(createBookService().create({ title: book.title })).resolves.toMatchObject({
+    identity: { id: book.id }, details: { title: book.title },
+  });
+  await expect(createLibraryService().list()).resolves.toEqual([
+    { ...book, status: "want_to_read", rating: null, authorNames: [] },
+  ]);
+  expect(invoke).toHaveBeenNthCalledWith(1, "save_book", expect.objectContaining({
+    id: null, details: expect.objectContaining({ title: book.title, authorNames: [] }),
   }));
   expect(invoke).toHaveBeenNthCalledWith(2, "plugin:sql|select", expect.objectContaining({
-    db: "sqlite:bookorner.db",
-    values: [],
+    db: "sqlite:bookorner.db", values: [],
   }));
 });

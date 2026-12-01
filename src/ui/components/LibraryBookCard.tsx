@@ -16,10 +16,11 @@ const statusStyles: Record<LibraryBook["status"], string> = {
 
 interface LibraryBookCardProps {
   readonly book: LibraryBook;
+  readonly onEdit: () => void;
   readonly compact: boolean;
 }
 
-export function LibraryBookCard({ book, compact }: LibraryBookCardProps) {
+export function LibraryBookCard({ book, compact, onEdit }: LibraryBookCardProps) {
   const [initial] = book.title;
   const coverSize = compact ? "h-14 w-10 text-lg" : "h-32 w-24 text-4xl";
 
@@ -44,6 +45,7 @@ export function LibraryBookCard({ book, compact }: LibraryBookCardProps) {
             {book.rating === null ? "Not rated" : `${book.rating} / 5`}
           </span>
         </div>
+        <button type="button" onClick={onEdit} className="mt-2 text-sm font-medium text-indigo-800 underline dark:text-indigo-200" aria-label={`Edit ${book.title}`}>Edit</button>
       </div>
     </li>
   );

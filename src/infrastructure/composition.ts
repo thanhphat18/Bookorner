@@ -1,23 +1,25 @@
+import { invoke } from "@tauri-apps/api/core";
 import TauriDatabase from "@tauri-apps/plugin-sql";
-import type { BookPersistenceRepository } from "../application/ports/BookPersistenceRepository";
-import { BookPersistenceService } from "../application/services/BookPersistenceService";
+import type { BookRepository } from "../application/ports/BookRepository";
+import { BookService } from "../application/services/BookService";
 import { LibraryService } from "../application/services/LibraryService";
 import { Database } from "./sqlite/Database";
 import { SqliteBookRepository } from "./sqlite/SqliteBookRepository";
 import { SqliteLibraryRepository } from "./sqlite/SqliteLibraryRepository";
 
 function createDatabase(): Database {
-  // Tauri preloads this connection and applies its migrations at startup.
   const client = TauriDatabase.get("sqlite:bookorner.db");
   return new Database(client);
 }
 
-export function createBookRepository(): BookPersistenceRepository {
-  return new SqliteBookRepository(createDatabase());
+export function createBookRepository(): BookRepository {
+  return new SqliteBookRepository(createDatabase(), (id, details) =>
+    invoke("save_book", { id, details }),
+  );
 }
 
-export function createBookPersistenceService(): BookPersistenceService {
-  return new BookPersistenceService(createBookRepository());
+export function createBookService(): BookService {
+  return new BookService(createBookRepository());
 }
 
 export function createLibraryService(): LibraryService {
