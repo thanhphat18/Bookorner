@@ -2,6 +2,8 @@ import type { LibraryBook } from "../../application/ports/LibraryRepository";
 
 import { BookCoverPlaceholder, BookMetadata } from "./BookPresentation";
 
+import { SearchSnippet } from "./SearchSnippet";
+
 interface LibraryBookCardProps {
   readonly book: LibraryBook;
   readonly onOpen: () => void;
@@ -18,6 +20,7 @@ export function LibraryBookCard({ book, compact, onOpen, onEdit }: LibraryBookCa
           <button type="button" onClick={onOpen} className="text-left hover:underline">{book.title}</button>
         </h3>
         <BookMetadata authorNames={book.authorNames} status={book.status} rating={book.rating} />
+        {book.snippet && <SearchSnippet text={book.snippet} />}
         <button type="button" onClick={onEdit} className="mt-2 text-sm font-medium text-indigo-800 underline dark:text-indigo-200" aria-label={`Edit ${book.title}`}>Edit</button>
       </div>
     </li>

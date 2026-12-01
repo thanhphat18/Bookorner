@@ -1,6 +1,15 @@
+import type { BookDetails } from "../../domain/entities/Book";
 import type { ReadingStatusValue } from "../../domain/value-objects/ReadingStatus";
 
-const statusLabels: Record<ReadingStatusValue, string> = {
+export const formatLabels: Record<NonNullable<BookDetails["format"]>, string> = {
+  paper: "Paper", ebook: "E-book", audio: "Audiobook",
+};
+
+export const sourceTypeLabels: Record<NonNullable<BookDetails["sourceType"]>, string> = {
+  bought: "Bought", borrowed: "Borrowed", library: "Library", gift: "Gift", pdf: "PDF",
+};
+
+export const statusLabels: Record<ReadingStatusValue, string> = {
   want_to_read: "Want to read",
   reading: "Reading",
   finished: "Finished",

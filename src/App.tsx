@@ -1,4 +1,6 @@
 import { useState } from "react";
+import type { BookFilters } from "./domain/specifications/BookSpecification";
+import { defaultLibrarySort } from "./ui/components/LibraryControls";
 import type { AuthorService } from "./application/services/AuthorService";
 import type { BookService } from "./application/services/BookService";
 import type { LibraryService } from "./application/services/LibraryService";
@@ -30,6 +32,9 @@ type BookPage =
 function App({ library, books, authors, notes, reviews, tags }: AppProps) {
   const [page, setPage] = useState<BookPage>({ kind: "library" });
   const [view, setView] = useState<LibraryView>("grid");
+  const [search, setSearch] = useState("");
+  const [filters, setFilters] = useState<BookFilters>({});
+  const [sort, setSort] = useState(defaultLibrarySort);
 
   const active = page.kind === "editor"
     ? (page.id === null ? "add" : "library")
@@ -75,6 +80,12 @@ function App({ library, books, authors, notes, reviews, tags }: AppProps) {
         return <LibraryPage
           service={library}
           view={view}
+          search={search}
+          onSearch={setSearch}
+          filters={filters}
+          onFilters={setFilters}
+          sort={sort}
+          onSort={setSort}
           onViewChange={setView}
           onAdd={() => setPage({ kind: "editor", id: null, returnToBoard: false })}
           onOpen={(id) => setPage({ kind: "board", id })}

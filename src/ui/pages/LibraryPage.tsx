@@ -1,6 +1,9 @@
-import { useEffect, useState } from "react";
-import type { LibraryBook } from "../../application/ports/LibraryRepository";
+import { useEffect, useRef, useState } from "react";
+import type { LibraryBook, LibraryFacetOptions } from "../../application/ports/LibraryRepository";
 import type { LibraryService } from "../../application/services/LibraryService";
+import type { LibrarySort } from "../../application/strategies/LibrarySort";
+import type { BookFilters } from "../../domain/specifications/BookSpecification";
+import { LibraryControls } from "../components/LibraryControls";
 import { LibraryBookCard } from "../components/LibraryBookCard";
 
 export type LibraryView = "grid" | "list";
@@ -8,6 +11,12 @@ export type LibraryView = "grid" | "list";
 interface LibraryPageProps {
   readonly service: LibraryService;
   readonly view: LibraryView;
+  readonly search: string;
+  readonly onSearch: (search: string) => void;
+  readonly filters: BookFilters;
+  readonly onFilters: (filters: BookFilters) => void;
+  readonly sort: LibrarySort;
+  readonly onSort: (sort: LibrarySort) => void;
   readonly onViewChange: (view: LibraryView) => void;
   readonly onOpen: (id: number) => void;
   readonly onEdit: (id: number) => void;
@@ -16,18 +25,50 @@ interface LibraryPageProps {
 
 const addButton = "rounded-lg bg-indigo-700 px-4 py-2 font-semibold text-white hover:bg-indigo-800";
 
-export function LibraryPage({ service, view, onViewChange, onAdd, onOpen, onEdit }: LibraryPageProps) {
+export function LibraryPage({
+  service, view, onViewChange, onAdd, onOpen, onEdit, search, onSearch, filters, onFilters, sort, onSort,
+}: LibraryPageProps) {
   const [books, setBooks] = useState<readonly LibraryBook[] | null>(null);
   const [error, setError] = useState(false);
+  const [facetError, setFacetError] = useState(false);
+  const [facets, setFacets] = useState<LibraryFacetOptions>({ genre: [], tag: [], year: [] });
+  const [debouncedSearch, setDebouncedSearch] = useState(search);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const narrowed = debouncedSearch.trim() !== "" || Object.values(filters).some((value) => value !== undefined);
+
+  useEffect(() => {
+    function focusSearch(event: KeyboardEvent) {
+      if (!event.metaKey || event.altKey || event.ctrlKey || event.shiftKey || event.key.toLowerCase() !== "f") return;
+      event.preventDefault();
+      searchInput.current?.focus();
+      searchInput.current?.select();
+    }
+    window.addEventListener("keydown", focusSearch);
+    return () => window.removeEventListener("keydown", focusSearch);
+  }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(search), 250);
+    return () => clearTimeout(timer);
+  }, [search]);
 
   useEffect(() => {
     let active = true;
-    service.list().then(
-      (savedBooks) => { if (active) setBooks(savedBooks); },
-      () => { if (active) setError(true); },
+    service.facetOptions().then(
+      (options) => { if (active) { setFacets(options); setFacetError(false); } },
+      () => { if (active) setFacetError(true); },
     );
     return () => { active = false; };
   }, [service]);
+
+  useEffect(() => {
+    let active = true;
+    service.list({ search: debouncedSearch, filters, sort }).then(
+      (savedBooks) => { if (active) { setBooks(savedBooks); setError(false); } },
+      () => { if (active) { setBooks(null); setError(true); } },
+    );
+    return () => { active = false; };
+  }, [service, debouncedSearch, filters, sort]);
 
   return (
     <section aria-labelledby="library-heading">
@@ -35,12 +76,12 @@ export function LibraryPage({ service, view, onViewChange, onAdd, onOpen, onEdit
         <div>
           <h2 id="library-heading" className="text-3xl font-semibold tracking-tight">Library</h2>
           {books !== null && (
-            <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
+            <p aria-live="polite" className="mt-1 text-sm text-slate-600 dark:text-slate-300">
               {books.length} {books.length === 1 ? "book" : "books"}
             </p>
           )}
         </div>
-        {books && books.length > 0 && (
+        {(narrowed || (books && books.length > 0)) && (
           <div className="flex flex-wrap items-center gap-3">
             <div role="group" aria-label="Library view" className="flex rounded-lg border border-slate-300 p-1 dark:border-slate-700">
               {(["grid", "list"] as const).map((option) => (
@@ -60,9 +101,14 @@ export function LibraryPage({ service, view, onViewChange, onAdd, onOpen, onEdit
         )}
       </div>
 
+      <LibraryControls searchInput={searchInput} search={search} onSearch={onSearch} filters={filters}
+        onFilters={onFilters} facets={facets} sort={sort} onSort={onSort} />
+      {facetError && <p role="status" className="mt-2 text-sm">Could not load genres, tags and years.</p>}
+
       {error && <p role="alert" className="mt-6">Could not load your books. Reopen Bookorner and try again.</p>}
       {books === null && !error && <p role="status" className="mt-6">Loading books…</p>}
-      {books?.length === 0 && (
+      {books?.length === 0 && narrowed && <p className="mt-6">No books match your search and filters.</p>}
+      {books?.length === 0 && !narrowed && (
         <div className="mt-6 rounded-2xl border border-dashed border-slate-300 p-8 text-center dark:border-slate-700">
           <h3 className="text-lg font-semibold">Your library is empty</h3>
           <button type="button" className={`mt-4 ${addButton}`} onClick={onAdd}>Add your first book</button>
