@@ -41,4 +41,4 @@ INSERT INTO books (
     json_extract(?1, '$.context'),
     json_extract(?1, '$.keyTakeaway')
 )
-RETURNING id, created_at, updated_at;
+RETURNING id, created_at, updated_at, cover_path;

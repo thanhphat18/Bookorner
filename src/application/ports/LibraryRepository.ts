@@ -7,6 +7,7 @@ export interface LibraryBook {
   readonly title: string;
   readonly authorNames: readonly string[];
   readonly status: ReadingStatusValue;
+  readonly coverPath: string | null;
   readonly rating: number | null;
   readonly snippet?: string;
 }

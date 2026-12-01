@@ -69,7 +69,7 @@ export function libraryQuery({ search, specification, sort }: LibraryQuery = {})
   const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
 
   return {
-    sql: `SELECT books.id, books.title, books.status, books.rating, authors.name AS author_name${matchColumns}
+    sql: `SELECT books.id, books.title, books.status, books.rating, books.cover_path, authors.name AS author_name${matchColumns}
           FROM books
           ${searchJoin}
           LEFT JOIN book_authors ON book_authors.book_id = books.id

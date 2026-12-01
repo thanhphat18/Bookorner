@@ -2,11 +2,13 @@ import { invoke } from "@tauri-apps/api/core";
 import TauriDatabase from "@tauri-apps/plugin-sql";
 import type { BookRepository } from "../application/ports/BookRepository";
 import { AuthorService } from "../application/services/AuthorService";
+import { CoverService } from "../application/services/CoverService";
 import { BookService } from "../application/services/BookService";
 import { LibraryService } from "../application/services/LibraryService";
 import { NoteService } from "../application/services/NoteService";
 import { ReviewService } from "../application/services/ReviewService";
 import { TagService } from "../application/services/TagService";
+import { TauriCoverStorage } from "./files/TauriCoverStorage";
 import { LocalReviewDraftStorage } from "./files/LocalReviewDraftStorage";
 import { SqliteNoteRepository } from "./sqlite/SqliteNoteRepository";
 import { SqliteReviewRepository } from "./sqlite/SqliteReviewRepository";
@@ -22,13 +24,19 @@ function createDatabase(): Database {
 }
 
 export function createBookRepository(): BookRepository {
-  return new SqliteBookRepository(createDatabase(), (id, details) =>
-    invoke("save_book", { id, details }),
+  return new SqliteBookRepository(
+    createDatabase(),
+    (id, details, coverChange) => invoke("save_book", { id, details, coverChange }),
+    (id) => invoke("delete_book", { id }),
   );
 }
 
 export function createBookService(): BookService {
   return new BookService(createBookRepository());
+}
+
+export function createCoverService(): CoverService {
+  return new CoverService(new TauriCoverStorage());
 }
 
 export function createLibraryService(): LibraryService {

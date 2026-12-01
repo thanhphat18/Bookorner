@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import type { CoverService } from "../../application/services/CoverService";
 import type { LibraryBook, LibraryFacetOptions } from "../../application/ports/LibraryRepository";
 import type { LibraryService } from "../../application/services/LibraryService";
 import type { LibrarySort } from "../../application/strategies/LibrarySort";
@@ -9,6 +10,7 @@ import { LibraryBookCard } from "../components/LibraryBookCard";
 export type LibraryView = "grid" | "list";
 
 interface LibraryPageProps {
+  readonly covers: CoverService;
   readonly service: LibraryService;
   readonly view: LibraryView;
   readonly search: string;
@@ -20,21 +22,32 @@ interface LibraryPageProps {
   readonly onViewChange: (view: LibraryView) => void;
   readonly onOpen: (id: number) => void;
   readonly onEdit: (id: number) => void;
+  readonly onDelete: (id: number) => Promise<void>;
   readonly onAdd: () => void;
 }
 
 const addButton = "rounded-lg bg-indigo-700 px-4 py-2 font-semibold text-white hover:bg-indigo-800";
 
 export function LibraryPage({
-  service, view, onViewChange, onAdd, onOpen, onEdit, search, onSearch, filters, onFilters, sort, onSort,
+  service, covers, view, onViewChange, onAdd, onOpen, onEdit, onDelete, search, onSearch, filters, onFilters, sort, onSort,
 }: LibraryPageProps) {
   const [books, setBooks] = useState<readonly LibraryBook[] | null>(null);
   const [error, setError] = useState(false);
   const [facetError, setFacetError] = useState(false);
   const [facets, setFacets] = useState<LibraryFacetOptions>({ genre: [], tag: [], year: [] });
+  const [revision, setRevision] = useState(0);
   const [debouncedSearch, setDebouncedSearch] = useState(search);
+  const [announcement, setAnnouncement] = useState("");
+  const heading = useRef<HTMLHeadingElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const narrowed = debouncedSearch.trim() !== "" || Object.values(filters).some((value) => value !== undefined);
+
+  function removeDeletedBook(book: LibraryBook) {
+    setBooks((current) => current?.filter(({ id }) => id !== book.id) ?? null);
+    setRevision((current) => current + 1);
+    setAnnouncement(`Deleted ${book.title}.`);
+    heading.current?.focus();
+  }
 
   useEffect(() => {
     function focusSearch(event: KeyboardEvent) {
@@ -59,7 +72,7 @@ export function LibraryPage({
       () => { if (active) setFacetError(true); },
     );
     return () => { active = false; };
-  }, [service]);
+  }, [service, revision]);
 
   useEffect(() => {
     let active = true;
@@ -68,13 +81,13 @@ export function LibraryPage({
       () => { if (active) { setBooks(null); setError(true); } },
     );
     return () => { active = false; };
-  }, [service, debouncedSearch, filters, sort]);
+  }, [service, debouncedSearch, filters, sort, revision]);
 
   return (
     <section aria-labelledby="library-heading">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h2 id="library-heading" className="text-3xl font-semibold tracking-tight">Library</h2>
+          <h2 id="library-heading" ref={heading} tabIndex={-1} className="text-3xl font-semibold tracking-tight">Library</h2>
           {books !== null && (
             <p aria-live="polite" className="mt-1 text-sm text-slate-600 dark:text-slate-300">
               {books.length} {books.length === 1 ? "book" : "books"}
@@ -105,6 +118,7 @@ export function LibraryPage({
         onFilters={onFilters} facets={facets} sort={sort} onSort={onSort} />
       {facetError && <p role="status" className="mt-2 text-sm">Could not load genres, tags and years.</p>}
 
+      <p role="status" className="sr-only">{announcement}</p>
       {error && <p role="alert" className="mt-6">Could not load your books. Reopen Bookorner and try again.</p>}
       {books === null && !error && <p role="status" className="mt-6">Loading books…</p>}
       {books?.length === 0 && narrowed && <p className="mt-6">No books match your search and filters.</p>}
@@ -125,9 +139,12 @@ export function LibraryPage({
             <LibraryBookCard
               key={book.id}
               book={book}
+              covers={covers}
               compact={view === "list"}
               onOpen={() => onOpen(book.id)}
               onEdit={() => onEdit(book.id)}
+              onDelete={() => onDelete(book.id)}
+              onDeleted={() => removeDeletedBook(book)}
             />
           ))}
         </ul>

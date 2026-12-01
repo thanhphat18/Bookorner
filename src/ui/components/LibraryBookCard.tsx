@@ -1,27 +1,46 @@
 import type { LibraryBook } from "../../application/ports/LibraryRepository";
 
-import { BookCoverPlaceholder, BookMetadata } from "./BookPresentation";
-
+import type { CoverService } from "../../application/services/CoverService";
+import { BookCover } from "./BookCover";
+import { BookMetadata } from "./BookPresentation";
+import { DeleteBookButton } from "./DeleteBookButton";
 import { SearchSnippet } from "./SearchSnippet";
 
 interface LibraryBookCardProps {
   readonly book: LibraryBook;
+  readonly covers: CoverService;
   readonly onOpen: () => void;
   readonly onEdit: () => void;
+  readonly onDelete: () => Promise<void>;
+  readonly onDeleted: () => void;
   readonly compact: boolean;
 }
 
-export function LibraryBookCard({ book, compact, onOpen, onEdit }: LibraryBookCardProps) {
+const action = "rounded-lg px-3 py-2 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600";
+
+export function LibraryBookCard({ book, covers, compact, onOpen, onEdit, onDelete, onDeleted }: LibraryBookCardProps) {
   return (
-    <li className={compact ? "flex items-center gap-4 p-3 sm:px-4" : "rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900"}>
-      <BookCoverPlaceholder title={book.title} compact={compact} />
+    <li className={compact ? "flex items-start gap-4 p-3 sm:px-4" : "rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900"}>
+      <button type="button" onClick={onOpen} aria-label={`Open Book Board for ${book.title} from cover`}
+        className="block shrink-0 cursor-pointer rounded-r-lg hover:ring-2 hover:ring-indigo-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600">
+        <BookCover service={covers} path={book.coverPath} title={book.title} size={compact ? "compact" : "thumbnail"} />
+      </button>
       <div className={compact ? "min-w-0 flex-1" : "mt-4"}>
         <h3 className="wrap-break-word font-semibold">
-          <button type="button" onClick={onOpen} className="text-left hover:underline">{book.title}</button>
+          <button type="button" onClick={onOpen}
+            className="cursor-pointer rounded-sm text-left text-indigo-800 underline underline-offset-2 hover:text-indigo-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 dark:text-indigo-200">
+            {book.title}
+          </button>
         </h3>
         <BookMetadata authorNames={book.authorNames} status={book.status} rating={book.rating} />
         {book.snippet && <SearchSnippet text={book.snippet} />}
-        <button type="button" onClick={onEdit} className="mt-2 text-sm font-medium text-indigo-800 underline dark:text-indigo-200" aria-label={`Edit ${book.title}`}>Edit</button>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <button type="button" onClick={onOpen} aria-label={`View Book: ${book.title}`}
+            className={`${action} bg-indigo-700 text-white hover:bg-indigo-800`}>View Book</button>
+          <button type="button" onClick={onEdit} aria-label={`Edit ${book.title}`}
+            className={`${action} text-indigo-800 underline dark:text-indigo-200`}>Edit</button>
+          <DeleteBookButton title={book.title} onDelete={onDelete} onDeleted={onDeleted} />
+        </div>
       </div>
     </li>
   );

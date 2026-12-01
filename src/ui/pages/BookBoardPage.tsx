@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReviewDraft } from "../../application/ports/ReviewRepository";
 import type { NoteService } from "../../application/services/NoteService";
 import type { ReviewService } from "../../application/services/ReviewService";
@@ -6,7 +6,9 @@ import type { TagService } from "../../application/services/TagService";
 import type { BookService } from "../../application/services/BookService";
 import type { Book } from "../../domain/entities/Book";
 import { NotFoundError } from "../../domain/errors/NotFoundError";
-import { BookCoverPlaceholder, BookMetadata } from "../components/BookPresentation";
+import type { CoverService } from "../../application/services/CoverService";
+import { BookCover } from "../components/BookCover";
+import { BookMetadata, formatLabels, sourceTypeLabels } from "../components/BookPresentation";
 import { DeleteBookButton } from "../components/DeleteBookButton";
 
 import { NotesPanel } from "../components/NotesPanel";
@@ -15,18 +17,21 @@ import { TagsPanel } from "../components/TagsPanel";
 
 const tabs = [
   { id: "overview", label: "Overview" },
-  { id: "notes", label: "Notes and Quotes" },
+  { id: "notes", label: "Notes & Quotes" },
   { id: "review", label: "Review" },
+  { id: "source", label: "Source" },
 ] as const;
 type BoardTab = (typeof tabs)[number]["id"];
 
 interface BookBoardPageProps {
+  readonly covers: CoverService;
   readonly service: BookService;
   readonly notes: NoteService;
   readonly reviews: ReviewService;
   readonly tags: TagService;
   readonly bookId: number;
   readonly onBack: () => void;
+  readonly onDelete: () => Promise<void>;
   readonly onDeleted: () => void;
   readonly onEdit: () => void;
 }
@@ -42,11 +47,14 @@ function OverviewField({ title, text }: { readonly title: string; readonly text:
   );
 }
 
-export function BookBoardPage({ service, notes, reviews, tags, bookId, onBack, onEdit, onDeleted }: BookBoardPageProps) {
+export function BookBoardPage({ service, covers, notes, reviews, tags, bookId, onBack, onEdit, onDelete, onDeleted }: BookBoardPageProps) {
+  const back = useRef<HTMLButtonElement>(null);
   const [book, setBook] = useState<Book | null>(null);
   const [error, setError] = useState("");
   const [tab, setTab] = useState<BoardTab>("overview");
   const [opened, setOpened] = useState<ReadonlySet<BoardTab>>(() => new Set(["overview"]));
+
+  useEffect(() => { back.current?.focus(); }, []);
 
   function openTab(next: BoardTab) {
     setTab(next);
@@ -72,7 +80,7 @@ export function BookBoardPage({ service, notes, reviews, tags, bookId, onBack, o
 
   return (
     <section aria-label="Book Board">
-      <button type="button" onClick={onBack} className="mb-6 text-sm font-medium text-indigo-800 underline dark:text-indigo-200">
+      <button ref={back} type="button" onClick={onBack} className="mb-6 text-sm font-medium text-indigo-800 underline dark:text-indigo-200">
         Back to Library
       </button>
       {error && <p role="alert">{error}</p>}
@@ -80,17 +88,14 @@ export function BookBoardPage({ service, notes, reviews, tags, bookId, onBack, o
       {book && (
         <>
           <header className="flex items-start gap-5 rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-slate-900">
-            <BookCoverPlaceholder title={book.details.title} />
+            <BookCover service={covers} path={book.details.coverPath} title={book.details.title} size="full" />
             <div className="min-w-0">
               <h2 className="wrap-break-word text-3xl font-semibold tracking-tight">{book.details.title}</h2>
               {book.details.subtitle && <p className="mt-1 wrap-break-word text-slate-600 dark:text-slate-300">{book.details.subtitle}</p>}
               <BookMetadata authorNames={book.details.authorNames} status={book.details.status} rating={book.details.rating} />
               <div className="mt-4 flex flex-wrap gap-2">
                 <button type="button" onClick={onEdit} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold dark:border-slate-700">Edit book</button>
-                <DeleteBookButton title={book.details.title} onDelete={async () => {
-                  await service.delete(bookId);
-                  if (book.identity) reviews.discard(book.identity);
-                }} onDeleted={onDeleted} />
+                <DeleteBookButton title={book.details.title} onDelete={onDelete} onDeleted={onDeleted} />
               </div>
             </div>
           </header>
@@ -116,7 +121,7 @@ export function BookBoardPage({ service, notes, reviews, tags, bookId, onBack, o
               </button>
             ))}
           </div>
-          <section id="book-panel-overview" role="tabpanel" aria-labelledby="book-tab-overview" hidden={tab !== "overview"}>
+          <section id="book-panel-overview" role="tabpanel" aria-labelledby="book-tab-overview" hidden={tab !== "overview"} tabIndex={0}>
             <div className="mt-4 space-y-5">
               <OverviewField title="Summary" text={book.details.summary} />
               <OverviewField title="Context" text={book.details.context} />
@@ -124,14 +129,32 @@ export function BookBoardPage({ service, notes, reviews, tags, bookId, onBack, o
               <TagsPanel service={tags} bookId={bookId} />
             </div>
           </section>
-          <div id="book-panel-notes" role="tabpanel" aria-labelledby="book-tab-notes" hidden={tab !== "notes"} className="mt-5">
+          <div id="book-panel-notes" role="tabpanel" aria-labelledby="book-tab-notes" hidden={tab !== "notes"} tabIndex={0} className="mt-5">
             {opened.has("notes") && <NotesPanel service={notes} bookId={bookId} />}
           </div>
-          <div id="book-panel-review" role="tabpanel" aria-labelledby="book-tab-review" hidden={tab !== "review"} className="mt-5">
+          <div id="book-panel-review" role="tabpanel" aria-labelledby="book-tab-review" hidden={tab !== "review"} tabIndex={0} className="mt-5">
             {opened.has("review") && book.identity && <ReviewPanel service={reviews} book={book.identity}
               initial={{ text: book.details.review ?? "", keyTakeaway: book.details.keyTakeaway ?? "", rating: book.details.rating }}
               onSaved={updateReview} />}
           </div>
+          <section id="book-panel-source" role="tabpanel" aria-labelledby="book-tab-source" hidden={tab !== "source"} tabIndex={0} className="mt-5">
+            <dl className="grid gap-4 sm:grid-cols-2">
+              {([
+                ["Format", book.details.format && formatLabels[book.details.format]],
+                ["Source type", book.details.sourceType && sourceTypeLabels[book.details.sourceType]],
+                ["Source detail", book.details.sourceDetail],
+                ["Location", book.details.location],
+              ] as const).map(([label, value]) => (
+                <div key={label}>
+                  <dt className="font-medium">{label}</dt>
+                  <dd className="mt-1 wrap-break-word whitespace-pre-wrap">{value ?? "Unspecified"}</dd>
+                </div>
+              ))}
+            </dl>
+            <button type="button" onClick={onEdit} className="mt-4 rounded-sm text-sm font-medium text-indigo-800 underline dark:text-indigo-200">
+              Edit book details
+            </button>
+          </section>
         </>
       )}
     </section>

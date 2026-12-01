@@ -1,17 +1,23 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import type { CoverChange } from "../../application/ports/CoverStorage";
+import type { CoverService } from "../../application/services/CoverService";
 import type { BookService } from "../../application/services/BookService";
 import { bookFormats, bookSourceTypes, type Book, type BookDetails, type BookInput } from "../../domain/entities/Book";
 import { NotFoundError } from "../../domain/errors/NotFoundError";
 import { ValidationError } from "../../domain/errors/ValidationError";
 import { readingStatuses } from "../../domain/value-objects/ReadingStatus";
 
+import { formatLabels, sourceTypeLabels } from "../components/BookPresentation";
+import { CoverPicker, type CoverDraft } from "../components/CoverPicker";
+
 interface PageProps {
   readonly service: BookService;
+  readonly covers: CoverService;
   readonly bookId: number | null;
   readonly onClose: () => void;
 }
 
-export function BookFormPage({ service, bookId, onClose }: PageProps) {
+export function BookFormPage({ service, covers, bookId, onClose }: PageProps) {
   const [book, setBook] = useState<Book | null>(null);
   const [loadError, setLoadError] = useState("");
 
@@ -43,7 +49,7 @@ export function BookFormPage({ service, bookId, onClose }: PageProps) {
     );
   }
 
-  return <BookEditor service={service} bookId={bookId} initial={book?.details} onClose={onClose} />;
+  return <BookEditor service={service} covers={covers} bookId={bookId} initial={book?.details} onClose={onClose} />;
 }
 
 interface EditorProps extends PageProps {
@@ -134,28 +140,50 @@ function Select({ label, name, value, options }: FieldProps & { readonly options
   );
 }
 
-function BookEditor({ service, bookId, initial, onClose }: EditorProps) {
+function BookEditor({ service, covers, bookId, initial, onClose }: EditorProps) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
+  const [cover, setCover] = useState<CoverDraft>();
+  const [picking, setPicking] = useState(false);
+  const [coverError, setCoverError] = useState("");
+
+  async function pickCover() {
+    setPicking(true);
+    setCoverError("");
+    try {
+      const selected = await covers.pick();
+      if (selected) setCover(selected);
+    } catch {
+      setCoverError("Could not open the cover picker. Try again.");
+    } finally {
+      setPicking(false);
+    }
+  }
+
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving) return;
+    if (saving || picking) return;
 
     const input = inputFromForm(event.currentTarget);
+    const coverChange: CoverChange | undefined = cover
+      ? { kind: "replace", source: cover.source }
+      : cover === null ? { kind: "remove" } : undefined;
     setSaving(true);
     setError("");
     try {
       if (bookId === null) {
-        await service.create(input);
+        await service.create(input, coverChange);
       } else {
-        await service.update(bookId, input);
+        await service.update(bookId, input, coverChange);
       }
       onClose();
     } catch (cause) {
       setError(cause instanceof ValidationError || cause instanceof NotFoundError
         ? cause.message
-        : "Could not save this book. Your changes are still in the form.");
+        : coverChange?.kind === "replace"
+          ? "Could not save this book with the selected image. Your changes are still in the form. Check the image or choose another one."
+          : "Could not save this book. Your changes are still in the form.");
       setSaving(false);
     }
   }
@@ -166,7 +194,7 @@ function BookEditor({ service, bookId, initial, onClose }: EditorProps) {
         {bookId === null ? "Add book" : "Edit book"}
       </h2>
       <form className="mt-5 space-y-4" onSubmit={save}>
-        <fieldset disabled={saving} className="space-y-4">
+        <fieldset disabled={saving || picking} className="space-y-4">
           <Group title="Identity">
             <Field label="Title (required)" name="title" value={initial?.title} required />
             <Field label="Subtitle" name="subtitle" value={initial?.subtitle} />
@@ -179,6 +207,14 @@ function BookEditor({ service, bookId, initial, onClose }: EditorProps) {
             <Field label="Series name" name="seriesName" value={initial?.seriesName} />
             <Field label="Series number" name="seriesNumber" type="number" step="any" value={initial?.seriesNumber} />
           </Group>
+          <Group title="Cover">
+            <CoverPicker service={covers} currentPath={initial?.coverPath} title={initial?.title ?? "Book"}
+              draft={cover} onChange={(change) => {
+                setCover(change);
+                setCoverError("");
+              }} onPick={pickCover} />
+            {coverError && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{coverError}</p>}
+          </Group>
           <Group title="Reading">
             <Select label="Status" name="status" value={initial?.status ?? "want_to_read"} options={[
               ["want_to_read", "Want to read"], ["reading", "Reading"], ["finished", "Finished"], ["abandoned", "Abandoned"],
@@ -190,10 +226,8 @@ function BookEditor({ service, bookId, initial, onClose }: EditorProps) {
             <Field label="Finished on" name="finishedOn" type="date" value={initial?.finishedOn} />
           </Group>
           <Group title="Source">
-            <Select label="Format" name="format" value={initial?.format} options={[["", "Unspecified"], ["paper", "Paper"], ["ebook", "E-book"], ["audio", "Audiobook"]]} />
-            <Select label="Source type" name="sourceType" value={initial?.sourceType} options={[
-              ["", "Unspecified"], ["bought", "Bought"], ["borrowed", "Borrowed"], ["library", "Library"], ["gift", "Gift"], ["pdf", "PDF"],
-            ]} />
+            <Select label="Format" name="format" value={initial?.format} options={[["", "Unspecified"], ...Object.entries(formatLabels)]} />
+            <Select label="Source type" name="sourceType" value={initial?.sourceType} options={[["", "Unspecified"], ...Object.entries(sourceTypeLabels)]} />
             <Field label="Source detail" name="sourceDetail" value={initial?.sourceDetail} />
             <Field label="Location" name="location" value={initial?.location} />
           </Group>
@@ -206,10 +240,10 @@ function BookEditor({ service, bookId, initial, onClose }: EditorProps) {
 
         {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
         <div className="flex gap-3">
-          <button type="submit" disabled={saving} className={`${button} bg-indigo-700 text-white enabled:hover:bg-indigo-800`}>
+          <button type="submit" disabled={saving || picking} className={`${button} bg-indigo-700 text-white enabled:hover:bg-indigo-800`}>
             {saving ? "Saving…" : "Save book"}
           </button>
-          <button type="button" disabled={saving} onClick={onClose} className={`${button} border border-slate-300 dark:border-slate-700`}>
+          <button type="button" disabled={saving || picking} onClick={onClose} className={`${button} border border-slate-300 dark:border-slate-700`}>
             Cancel
           </button>
         </div>

@@ -23,9 +23,9 @@ const statusStyles: Record<ReadingStatusValue, string> = {
   abandoned: "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200",
 };
 
-export function BookCoverPlaceholder({ title, compact = false }: { readonly title: string; readonly compact?: boolean }) {
+export function BookCoverPlaceholder({ title, size }: { readonly title: string; readonly size: "compact" | "thumbnail" | "full" }) {
   const [initial] = title;
-  const coverSize = compact ? "h-14 w-10 text-lg" : "h-32 w-24 text-4xl";
+  const coverSize = size === "compact" ? "h-14 w-10 text-lg" : size === "thumbnail" ? "h-32 w-24 text-4xl" : "h-48 w-36 text-5xl sm:h-56 sm:w-42";
 
   return (
     <div

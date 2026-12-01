@@ -6,6 +6,7 @@ interface LibraryRow {
   readonly id: number;
   readonly title: string;
   readonly status: LibraryBook["status"];
+  readonly cover_path: string | null;
   readonly rating: number | null;
   readonly author_name: string | null;
   readonly snippet?: string;
@@ -29,6 +30,7 @@ export class SqliteLibraryRepository implements LibraryRepository {
           title: row.title,
           status: row.status,
           rating: row.rating,
+          coverPath: row.cover_path,
           authorNames: [],
           ...(row.snippet === undefined ? {} : { snippet: row.snippet }),
         };

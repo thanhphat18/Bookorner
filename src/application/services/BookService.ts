@@ -2,6 +2,8 @@ import { Book, type BookInput } from "../../domain/entities/Book";
 import { NotFoundError } from "../../domain/errors/NotFoundError";
 import type { BookRepository } from "../ports/BookRepository";
 
+import type { CoverChange } from "../ports/CoverStorage";
+
 export class BookService {
   constructor(private readonly books: BookRepository) {}
 
@@ -15,13 +17,13 @@ export class BookService {
     return book;
   }
 
-  async create(input: BookInput): Promise<Book> {
-    return this.books.insert(Book.create(input));
+  async create(input: BookInput, coverChange?: CoverChange): Promise<Book> {
+    return this.books.insert(Book.create(input), coverChange);
   }
 
-  async update(id: number, changes: BookInput): Promise<Book> {
+  async update(id: number, changes: BookInput, coverChange?: CoverChange): Promise<Book> {
     const book = await this.get(id);
-    const updated = await this.books.update(id, book.revise(changes));
+    const updated = await this.books.update(id, book.revise(changes), coverChange);
     if (updated === null) throw new NotFoundError("This book could not be found.");
     return updated;
   }

@@ -1,10 +1,18 @@
+use std::path::Path;
+
 use serde::Serialize;
 use serde_json::Value;
 use sqlx::SqlitePool;
-use tauri::State;
-use tauri_plugin_sql::{DbInstances, DbPool};
+use tauri::{AppHandle, Manager, Runtime, State};
+use tauri_plugin_sql::DbInstances;
 
-use super::DATABASE_URL;
+use crate::covers::{
+    CoverChange, CoverError, CoverFiles, CoverStorage, JpegImageProcessor, ProcessedCover,
+    prepare_cover,
+};
+
+use super::cover_write::remove_released_cover;
+use super::database_pool;
 
 const INSERT: &str = include_str!("../../../src/infrastructure/sqlite/book-queries/insert.sql");
 const UPDATE: &str = include_str!("../../../src/infrastructure/sqlite/book-queries/update.sql");
@@ -21,31 +29,63 @@ pub(crate) struct BookIdentity {
     id: i64,
     created_at: String,
     updated_at: String,
+    cover_path: Option<String>,
 }
 
 #[tauri::command]
-pub(crate) async fn save_book(
+pub(crate) async fn save_book<R: Runtime>(
+    app: AppHandle<R>,
     instances: State<'_, DbInstances>,
+    storage: State<'_, CoverStorage>,
     id: Option<i64>,
     details: Value,
+    cover_change: Option<CoverChange>,
 ) -> Result<Option<BookIdentity>, String> {
-    let pools = instances.0.read().await;
-    let Some(DbPool::Sqlite(pool)) = pools.get(DATABASE_URL) else {
-        return Err("Bookorner's database is unavailable.".into());
+    let pool = database_pool(&instances).await?;
+    let root = app.path().app_data_dir();
+    let change = match cover_change {
+        Some(change) => {
+            let root = root.as_ref().map_err(|error| error.to_string())?;
+            let cover = prepare_cover(storage.0, root.clone(), change).await?;
+            Some((storage.0, root.as_path(), cover))
+        }
+        None => None,
     };
-    save(pool, id, details)
-        .await
-        .map_err(|error| error.to_string())
+    let incoming = change.as_ref().and_then(|(_, _, cover)| {
+        cover
+            .as_ref()
+            .map(CoverFiles::<JpegImageProcessor>::relative_path)
+    });
+    let result = save(&pool, id, details, change).await;
+    if result.is_err() {
+        if let (Ok(root), Some(incoming)) = (&root, incoming) {
+            remove_released_cover(&pool, storage.0, root, &incoming).await;
+        }
+    }
+    let Some((book, previous)) = result.map_err(|error| error.to_string())? else {
+        return Ok(None);
+    };
+    if let (Ok(root), Some(previous)) = (root, previous) {
+        remove_released_cover(&pool, storage.0, &root, &previous).await;
+    }
+    Ok(Some(book))
 }
+
+type CoverUpdate<'a> = (
+    CoverFiles<JpegImageProcessor>,
+    &'a Path,
+    Option<ProcessedCover>,
+);
 
 async fn save(
     pool: &SqlitePool,
     id: Option<i64>,
     details: Value,
-) -> Result<Option<BookIdentity>, sqlx::Error> {
+    change: Option<CoverUpdate<'_>>,
+) -> Result<Option<(BookIdentity, Option<String>)>, CoverError> {
     let json = details.to_string();
-    let mut transaction = pool.begin().await?;
-    let row: Option<(i64, String, String)> = match id {
+    let mut transaction = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let row: Option<(i64, String, String, Option<String>)> = match id {
         Some(id) => {
             sqlx::query_as(UPDATE)
                 .bind(&json)
@@ -61,7 +101,7 @@ async fn save(
         ),
     };
 
-    let Some((id, created_at, updated_at)) = row else {
+    let Some((id, created_at, updated_at, mut cover_path)) = row else {
         transaction.rollback().await?;
         return Ok(None);
     };
@@ -79,20 +119,55 @@ async fn save(
         .bind(id)
         .execute(&mut *transaction)
         .await?;
+    let mut released = None;
+    if let Some((storage, root, cover)) = change {
+        let next = cover
+            .as_ref()
+            .map(CoverFiles::<JpegImageProcessor>::relative_path);
+        sqlx::query("UPDATE books SET cover_path = ? WHERE id = ?")
+            .bind(&next)
+            .bind(id)
+            .execute(&mut *transaction)
+            .await?;
+        if let Some(cover) = cover {
+            // The writer lock also protects published files from concurrent cleanup.
+            storage.publish(root, &cover)?;
+        }
+        if cover_path != next {
+            released = cover_path;
+            cover_path = next;
+        }
+    }
     transaction.commit().await?;
 
-    Ok(Some(BookIdentity {
-        id,
-        created_at,
-        updated_at,
-    }))
+    Ok(Some((
+        BookIdentity {
+            id,
+            created_at,
+            updated_at,
+            cover_path,
+        },
+        released,
+    )))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::save;
+    use super::super::DATABASE_URL;
+    use super::{BookIdentity, CoverError, save as save_with_cover};
     use serde_json::json;
+    use sqlx::SqlitePool;
     use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+
+    async fn save(
+        pool: &SqlitePool,
+        id: Option<i64>,
+        details: serde_json::Value,
+    ) -> Result<Option<BookIdentity>, CoverError> {
+        Ok(save_with_cover(pool, id, details, None)
+            .await?
+            .map(|(book, _)| book))
+    }
 
     #[test]
     fn native_save_command_persists_ten_books_across_app_restarts() {
@@ -115,7 +190,7 @@ mod tests {
             config
                 .plugins
                 .0
-                .insert("sql".into(), json!({ "preload": [super::DATABASE_URL] }));
+                .insert("sql".into(), json!({ "preload": [DATABASE_URL] }));
             crate::register_app(mock_builder()).build(context).unwrap()
         };
         let app = boot_app();
@@ -155,7 +230,7 @@ mod tests {
         tauri::async_runtime::block_on(async {
             let state = app.state::<DbInstances>();
             let pools = state.0.read().await;
-            let DbPool::Sqlite(pool) = &pools[super::DATABASE_URL];
+            let DbPool::Sqlite(pool) = &pools[DATABASE_URL];
             pool.close().await;
         });
         drop(webview);
@@ -166,7 +241,7 @@ mod tests {
         tauri::async_runtime::block_on(async {
             let state = app.state::<DbInstances>();
             let pools = state.0.read().await;
-            let DbPool::Sqlite(pool) = &pools[super::DATABASE_URL];
+            let DbPool::Sqlite(pool) = &pools[DATABASE_URL];
             let saved: (String, String) = sqlx::query_as(
                 "SELECT books.title, authors.name FROM books JOIN book_authors ON book_authors.book_id = books.id JOIN authors ON authors.id = book_authors.author_id WHERE books.id = ?",
             ).bind(id).fetch_one(pool).await.unwrap();

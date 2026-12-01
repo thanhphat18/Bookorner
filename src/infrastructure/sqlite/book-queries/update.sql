@@ -21,4 +21,4 @@ UPDATE books SET
     key_takeaway = json_extract(?1, '$.keyTakeaway'),
     updated_at = datetime('now')
 WHERE id = ?2
-RETURNING id, created_at, updated_at;
+RETURNING id, created_at, updated_at, cover_path;

@@ -4,9 +4,10 @@ import { StorageError } from "../../../src/domain/errors/StorageError";
 import { SqliteBookRepository } from "../../../src/infrastructure/sqlite/SqliteBookRepository";
 
 function setup() {
-  const database = { execute: vi.fn(), select: vi.fn() };
+  const database = { select: vi.fn() };
   const write = vi.fn();
-  return { database, write, repository: new SqliteBookRepository(database, write) };
+  const remove = vi.fn();
+  return { database, write, remove, repository: new SqliteBookRepository(database, write, remove) };
 }
 
 const identity = { id: 7, createdAt: "2026-12-02", updatedAt: "2026-12-02" };
@@ -14,12 +15,12 @@ const identity = { id: 7, createdAt: "2026-12-02", updatedAt: "2026-12-02" };
 test("sends validated details to the atomic writer and maps the returned identity", async () => {
   const { repository, write } = setup();
   const book = Book.create({ title: "Reader's guide", authorNames: ["Ada", "Ada"] });
-  write.mockResolvedValue(identity);
+  write.mockResolvedValue({ ...identity, coverPath: null });
 
   await expect(repository.insert(book)).resolves.toMatchObject({ identity, details: book.details });
-  expect(write).toHaveBeenCalledWith(null, book.details);
+  expect(write).toHaveBeenCalledWith(null, book.details, undefined);
   await expect(repository.update(identity.id, book)).resolves.toMatchObject({ identity });
-  expect(write).toHaveBeenLastCalledWith(identity.id, book.details);
+  expect(write).toHaveBeenLastCalledWith(identity.id, book.details, undefined);
 });
 
 test("reads title-only legacy rows and uses a bound ID for details", async () => {
@@ -42,10 +43,22 @@ test("wraps transaction errors without losing the cause", async () => {
   await expect(result).rejects.toHaveProperty("cause", error);
 });
 
-test("uses a bound ID for deletion and reports when the row is missing", async () => {
-  const { repository, database } = setup();
-  database.execute.mockResolvedValueOnce({ rowsAffected: 1 }).mockResolvedValueOnce({ rowsAffected: 0 });
+test("uses the native deleter and reports when the row is missing", async () => {
+  const { repository, remove } = setup();
+  remove.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
   await expect(repository.delete(7)).resolves.toBe(true);
   await expect(repository.delete(7)).resolves.toBe(false);
-  expect(database.execute).toHaveBeenCalledWith("DELETE FROM books WHERE id = $1", [7]);
+  expect(remove).toHaveBeenCalledWith(7);
+});
+
+test("passes a replacement to the native writer and restores its persisted path", async () => {
+  const { repository, write } = setup();
+  const book = Book.create({ title: "Cover test", coverPath: "legacy.jpg" });
+  const coverChange = { kind: "replace", source: "/photos/cover.png" } as const;
+  write.mockResolvedValue({ ...identity, coverPath: "managed/front.jpg" });
+
+  await expect(repository.update(identity.id, book, coverChange)).resolves.toMatchObject({
+    identity, details: { coverPath: "managed/front.jpg" },
+  });
+  expect(write).toHaveBeenCalledWith(identity.id, book.details, coverChange);
 });

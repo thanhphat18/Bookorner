@@ -1,10 +1,13 @@
+import type { CoverChange } from "../../application/ports/CoverStorage";
 import type { BookRepository } from "../../application/ports/BookRepository";
 import { Book, type BookDetails, type BookIdentity } from "../../domain/entities/Book";
 import { StorageError } from "../../domain/errors/StorageError";
 import type { Database } from "./Database";
 
 type BookRow = BookIdentity & Omit<BookDetails, "authorNames"> & { authorNamesJson: string };
-type SaveBook = (id: number | null, details: BookDetails) => Promise<BookIdentity | null>;
+type SavedBook = BookIdentity & Pick<BookDetails, "coverPath">;
+type SaveBook = (id: number | null, details: BookDetails, coverChange?: CoverChange) => Promise<SavedBook | null>;
+type DeleteBook = (id: number) => Promise<boolean>;
 
 const selectBooks = `SELECT books.id, books.created_at AS "createdAt", books.updated_at AS "updatedAt",
        books.review, books.cover_path AS "coverPath",
@@ -52,8 +55,9 @@ function fromRow(row: BookRow): Book {
 
 export class SqliteBookRepository implements BookRepository {
   constructor(
-    private readonly database: Pick<Database, "execute" | "select">,
+    private readonly database: Pick<Database, "select">,
     private readonly saveBook: SaveBook,
+    private readonly deleteBook: DeleteBook,
   ) {}
 
   async list(): Promise<readonly Book[]> {
@@ -66,25 +70,26 @@ export class SqliteBookRepository implements BookRepository {
     return row ? fromRow(row) : null;
   }
 
-  async insert(book: Book): Promise<Book> {
-    const saved = await this.write(null, book);
+  async insert(book: Book, coverChange?: CoverChange): Promise<Book> {
+    const saved = await this.write(null, book, coverChange);
     if (saved === null) throw new StorageError("SQLite did not return the inserted book.");
     return saved;
   }
 
-  update(id: number, book: Book): Promise<Book | null> {
-    return this.write(id, book);
+  update(id: number, book: Book, coverChange?: CoverChange): Promise<Book | null> {
+    return this.write(id, book, coverChange);
   }
 
-  async delete(id: number): Promise<boolean> {
-    const result = await this.database.execute("DELETE FROM books WHERE id = $1", [id]);
-    return result.rowsAffected > 0;
+  delete(id: number): Promise<boolean> {
+    return this.deleteBook(id);
   }
 
-  private async write(id: number | null, book: Book): Promise<Book | null> {
+  private async write(id: number | null, book: Book, coverChange?: CoverChange): Promise<Book | null> {
     try {
-      const identity = await this.saveBook(id, book.details);
-      return identity === null ? null : Book.restore(identity, book.details);
+      const saved = await this.saveBook(id, book.details, coverChange);
+      if (saved === null) return null;
+      const { coverPath, ...identity } = saved;
+      return Book.restore(identity, { ...book.details, coverPath });
     } catch (cause) {
       throw new StorageError("Could not save this book.", cause);
     }

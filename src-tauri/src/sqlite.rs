@@ -1,4 +1,5 @@
 pub(crate) mod book_write;
+pub(crate) mod cover_write;
 pub(crate) mod tag_write;
 
 use std::{error::Error, io};
@@ -14,6 +15,14 @@ use tauri_plugin_sql::{DbInstances, DbPool};
 mod migration_backup;
 
 const DATABASE_URL: &str = "sqlite:bookorner.db";
+
+async fn database_pool(instances: &DbInstances) -> Result<SqlitePool, String> {
+    let pools = instances.0.read().await;
+    let Some(DbPool::Sqlite(pool)) = pools.get(DATABASE_URL) else {
+        return Err("Bookorner's database is unavailable.".into());
+    };
+    Ok(pool.clone())
+}
 
 pub(crate) fn register<R: Runtime>(builder: Builder<R>) -> Builder<R> {
     let migrations = Migrator::with_migrations(vec![
