@@ -28,6 +28,7 @@ function App({ library, books }: AppProps) {
           service={books}
           bookId={page.id}
           onBack={() => setPage({ kind: "library" })}
+          onDeleted={() => setPage({ kind: "library" })}
           onEdit={() => setPage({ kind: "editor", id: page.id, returnToBoard: true })}
         />;
       case "editor":

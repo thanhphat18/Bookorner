@@ -3,11 +3,13 @@ import type { BookService } from "../../application/services/BookService";
 import type { Book } from "../../domain/entities/Book";
 import { NotFoundError } from "../../domain/errors/NotFoundError";
 import { BookCoverPlaceholder, BookMetadata } from "../components/BookPresentation";
+import { DeleteBookButton } from "../components/DeleteBookButton";
 
 interface BookBoardPageProps {
   readonly service: BookService;
   readonly bookId: number;
   readonly onBack: () => void;
+  readonly onDeleted: () => void;
   readonly onEdit: () => void;
 }
 
@@ -22,7 +24,7 @@ function OverviewField({ title, text }: { readonly title: string; readonly text:
   );
 }
 
-export function BookBoardPage({ service, bookId, onBack, onEdit }: BookBoardPageProps) {
+export function BookBoardPage({ service, bookId, onBack, onEdit, onDeleted }: BookBoardPageProps) {
   const [book, setBook] = useState<Book | null>(null);
   const [error, setError] = useState("");
 
@@ -52,7 +54,10 @@ export function BookBoardPage({ service, bookId, onBack, onEdit }: BookBoardPage
               <h2 className="wrap-break-word text-3xl font-semibold tracking-tight">{book.details.title}</h2>
               {book.details.subtitle && <p className="mt-1 wrap-break-word text-slate-600 dark:text-slate-300">{book.details.subtitle}</p>}
               <BookMetadata authorNames={book.details.authorNames} status={book.details.status} rating={book.details.rating} />
-              <button type="button" onClick={onEdit} className="mt-4 rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold dark:border-slate-700">Edit book</button>
+              <div className="mt-4 flex flex-wrap gap-2">
+                <button type="button" onClick={onEdit} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold dark:border-slate-700">Edit book</button>
+                <DeleteBookButton title={book.details.title} onDelete={() => service.delete(bookId)} onDeleted={onDeleted} />
+              </div>
             </div>
           </header>
           <section aria-labelledby="overview-heading" className="mt-7">
