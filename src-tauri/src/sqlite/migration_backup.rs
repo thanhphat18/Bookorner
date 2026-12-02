@@ -49,7 +49,10 @@ async fn applied_versions(connection: &mut SqliteConnection) -> Result<Vec<i64>,
     }
 }
 
-async fn create_verified_backup(database: &Path, version: i64) -> Result<(), Box<dyn Error>> {
+async fn create_verified_backup(
+    database: &Path,
+    version: i64,
+) -> Result<(), Box<dyn Error + Send + Sync>> {
     let directory = database.with_file_name("backups");
     fs::create_dir_all(&directory)?;
 
@@ -58,34 +61,8 @@ async fn create_verified_backup(database: &Path, version: i64) -> Result<(), Box
         .prefix(&format!(".bookorner-before-{version:03}-{timestamp}-"))
         .suffix(".db")
         .tempfile_in(&directory)?;
-    let filename = staging
-        .path()
-        .to_str()
-        .ok_or_else(|| io::Error::other("The backup path is not valid UTF-8."))?;
-
-    // A separate read-only connection can snapshot the committed data while the writer is reserved.
-    let mut source = open_read_only(database).await?;
-    sqlx::query("VACUUM INTO ?")
-        .bind(filename)
-        .execute(&mut source)
-        .await?;
-    source.close().await?;
-
-    let mut backup = open_read_only(staging.path()).await?;
-    let integrity: Vec<String> = sqlx::query_scalar("PRAGMA integrity_check")
-        .fetch_all(&mut backup)
-        .await?;
-    if integrity != ["ok"]
-        || sqlx::query("PRAGMA foreign_key_check")
-            .fetch_optional(&mut backup)
-            .await?
-            .is_some()
-    {
-        return Err(
-            io::Error::other("The backup failed SQLite integrity or foreign-key checks.").into(),
-        );
-    }
-    backup.close().await?;
+    snapshot(database, staging.path()).await?;
+    verify_integrity(staging.path()).await?;
 
     // Publish only the verified copy, and flush it before permitting a migration.
     staging.as_file().sync_all()?;
@@ -109,10 +86,48 @@ async fn create_verified_backup(database: &Path, version: i64) -> Result<(), Box
     Ok(())
 }
 
-async fn open_read_only(path: &Path) -> Result<SqliteConnection, sqlx::Error> {
+pub(super) async fn snapshot(
+    database: &Path,
+    destination: &Path,
+) -> Result<(), Box<dyn Error + Send + Sync>> {
+    let filename = destination
+        .to_str()
+        .ok_or_else(|| io::Error::other("The backup path is not valid UTF-8."))?;
+    // A separate read-only connection can snapshot committed data while the writer is reserved.
+    let mut source = open_read_only(database).await?;
+    sqlx::query("VACUUM INTO ?")
+        .bind(filename)
+        .execute(&mut source)
+        .await?;
+    source.close().await?;
+    Ok(())
+}
+
+pub(super) async fn verify_integrity(path: &Path) -> Result<(), Box<dyn Error + Send + Sync>> {
+    let mut backup = open_read_only(path).await?;
+    let integrity: Vec<String> = sqlx::query_scalar("PRAGMA integrity_check")
+        .fetch_all(&mut backup)
+        .await?;
+    if integrity != ["ok"]
+        || sqlx::query("PRAGMA foreign_key_check")
+            .fetch_optional(&mut backup)
+            .await?
+            .is_some()
+    {
+        return Err(io::Error::other(
+            "The database failed SQLite integrity or foreign-key checks.",
+        )
+        .into());
+    }
+    backup.close().await?;
+    Ok(())
+}
+
+pub(super) async fn open_read_only(path: &Path) -> Result<SqliteConnection, sqlx::Error> {
     SqliteConnectOptions::new()
         .filename(path)
         .read_only(true)
+        .pragma("trusted_schema", "OFF")
         .connect()
         .await
 }

@@ -280,6 +280,9 @@ mod tests {
             let DbPool::Sqlite(pool) = &pools[DATABASE_URL];
             pool.close().await;
         });
+        // A mock restart keeps the process alive, so release the file lock
+        // after draining the pool just as a real process restart does.
+        crate::sqlite::maintenance::release_library_lock(app.handle());
         drop(webview);
         drop(app);
 

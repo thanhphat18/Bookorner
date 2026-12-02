@@ -10,6 +10,7 @@ fn greet(name: &str) -> String {
 fn register_app<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
     sqlite::register(builder)
         .plugin(tauri_plugin_dialog::init())
+        .manage(sqlite::maintenance::Maintenance::default())
         .manage(covers::CoverStorage(covers::CoverFiles(
             covers::JpegImageProcessor,
         )))
@@ -20,7 +21,12 @@ fn register_app<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder
             sqlite::tag_write::attach_book_tag,
             covers::pick_cover,
             sqlite::cover_write::cleanup_covers,
-            sqlite::cover_write::delete_book
+            sqlite::cover_write::delete_book,
+            sqlite::maintenance::create_backup_zip,
+            sqlite::maintenance::restore_backup_zip,
+            sqlite::maintenance::export_library,
+            sqlite::maintenance::storage_usage,
+            sqlite::maintenance::vacuum_database
         ])
 }
 

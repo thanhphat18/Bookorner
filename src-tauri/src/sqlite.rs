@@ -2,6 +2,7 @@ pub(crate) mod author_write;
 pub(crate) mod book_write;
 pub(crate) mod cover_write;
 mod import_write;
+pub(crate) mod maintenance;
 pub(crate) mod tag_write;
 
 use std::{error::Error, io};
@@ -53,6 +54,14 @@ pub(crate) fn register<R: Runtime>(builder: Builder<R>) -> Builder<R> {
 
 fn register_with_migrator<R: Runtime>(builder: Builder<R>, migrations: Migrator) -> Builder<R> {
     builder
+        .plugin(
+            plugin::Builder::<R, ()>::new("bookorner-library-lock")
+                .setup(|app, _| {
+                    maintenance::recover_on_startup(app)
+                        .map_err(|error| io::Error::other(error.to_string()).into())
+                })
+                .build(),
+        )
         // Preload connections only. All schema changes go through the backup safeguard.
         .plugin(tauri_plugin_sql::Builder::default().build())
         .plugin(
