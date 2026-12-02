@@ -4,6 +4,7 @@ import { defaultLibrarySort } from "./ui/components/LibraryControls";
 import type { AuthorService } from "./application/services/AuthorService";
 import type { CoverService } from "./application/services/CoverService";
 import type { BookConnectionService } from "./application/services/BookConnectionService";
+import type { BookImportService } from "./application/services/BookImportService";
 import type { BookService } from "./application/services/BookService";
 import type { LibraryService } from "./application/services/LibraryService";
 import type { NoteService } from "./application/services/NoteService";
@@ -22,6 +23,7 @@ interface AppProps {
   readonly authors: AuthorService;
   readonly library: LibraryService;
   readonly books: BookService;
+  readonly bookImport: BookImportService;
   readonly connections: BookConnectionService;
   readonly covers: CoverService;
   readonly notes: NoteService;
@@ -36,10 +38,13 @@ type BookPage =
 
 const connectionsPreference = "bookorner.related-books.enabled";
 
-function App({ library, books, authors, notes, reviews, tags, covers, connections }: AppProps) {
+const importPreference = "bookorner.ai-import.enabled";
+
+function App({ library, books, bookImport, authors, notes, reviews, tags, covers, connections }: AppProps) {
   const [connectionsEnabled, setConnectionsEnabled] = useState(() =>
     window.localStorage.getItem(connectionsPreference) === "true",
   );
+  const [importEnabled, setImportEnabled] = useState(() => window.localStorage.getItem(importPreference) === "true");
   const [page, setPage] = useState<BookPage>({ kind: "library" });
   const [view, setView] = useState<LibraryView>("grid");
   const [search, setSearch] = useState("");
@@ -53,6 +58,11 @@ function App({ library, books, authors, notes, reviews, tags, covers, connection
   function changeConnectionsPreference(enabled: boolean) {
     window.localStorage.setItem(connectionsPreference, String(enabled));
     setConnectionsEnabled(enabled);
+  }
+
+  function changeImportPreference(enabled: boolean) {
+    window.localStorage.setItem(importPreference, String(enabled));
+    setImportEnabled(enabled);
   }
 
   function navigate(destination: NavigationDestination) {
@@ -85,7 +95,7 @@ function App({ library, books, authors, notes, reviews, tags, covers, connection
         />;
       case "settings":
         return <SettingsPage covers={covers} connectionsEnabled={connectionsEnabled}
-          onConnectionsChange={changeConnectionsPreference} />;
+          onConnectionsChange={changeConnectionsPreference} importEnabled={importEnabled} onImportChange={changeImportPreference} />;
       case "board":
         return <BookBoardPage
           key={page.id}
@@ -106,6 +116,8 @@ function App({ library, books, authors, notes, reviews, tags, covers, connection
           service={books}
           covers={covers}
           bookId={page.id}
+          importService={importEnabled && page.id === null ? bookImport : undefined}
+          onOpenExisting={(id) => setPage({ kind: "board", id })}
           onClose={() => setPage((current) => {
             if (current !== page) return current;
             return page.returnToBoard && page.id !== null

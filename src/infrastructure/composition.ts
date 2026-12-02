@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import TauriDatabase from "@tauri-apps/plugin-sql";
-import type { BookRepository } from "../application/ports/BookRepository";
+import { BookImportAdapter } from "../application/adapters/BookImportAdapter";
+import { BookImportService } from "../application/services/BookImportService";
 import { AuthorService } from "../application/services/AuthorService";
 import { CoverService } from "../application/services/CoverService";
 import { BookConnectionService } from "../application/services/BookConnectionService";
@@ -25,16 +26,22 @@ function createDatabase(): Database {
   return new Database(client);
 }
 
-export function createBookRepository(): BookRepository {
+export function createBookRepository(): SqliteBookRepository {
   return new SqliteBookRepository(
     createDatabase(),
     (id, details, coverChange) => invoke("save_book", { id, details, coverChange }),
     (id) => invoke("delete_book", { id }),
+    (details, imported, coverChange, acknowledgedIds) =>
+      invoke("save_book", { id: null, details, coverChange, imported: { ...imported, acknowledgedIds } }),
   );
 }
 
 export function createBookService(): BookService {
   return new BookService(createBookRepository());
+}
+
+export function createBookImportService(): BookImportService {
+  return new BookImportService(new BookImportAdapter(), createBookRepository());
 }
 
 export function createBookConnectionService(): BookConnectionService {

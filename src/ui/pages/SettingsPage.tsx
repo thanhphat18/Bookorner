@@ -2,10 +2,12 @@ import { useState } from "react";
 import type { CoverCleanupReport } from "../../application/ports/CoverStorage";
 import type { CoverService } from "../../application/services/CoverService";
 
-export function SettingsPage({ covers, connectionsEnabled, onConnectionsChange }: {
+export function SettingsPage({ covers, connectionsEnabled, onConnectionsChange, importEnabled, onImportChange }: {
   readonly covers: CoverService;
   readonly connectionsEnabled: boolean;
   readonly onConnectionsChange: (enabled: boolean) => void;
+  readonly importEnabled: boolean;
+  readonly onImportChange: (enabled: boolean) => void;
 }) {
   const [cleaning, setCleaning] = useState(false);
   const [report, setReport] = useState<CoverCleanupReport | null>(null);
@@ -38,6 +40,10 @@ export function SettingsPage({ covers, connectionsEnabled, onConnectionsChange }
         <label className="mt-2 flex items-center gap-2 text-sm">
           <input type="checkbox" checked={connectionsEnabled} onChange={(event) => onConnectionsChange(event.target.checked)} />
           Enable Related Books and Read Next
+        </label>
+        <label className="mt-2 flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={importEnabled} onChange={(event) => onImportChange(event.target.checked)} />
+          Enable AI JSON import
         </label>
       </section>
       <section aria-labelledby="cover-storage-heading" className="mt-5 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">

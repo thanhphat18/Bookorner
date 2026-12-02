@@ -1,3 +1,5 @@
+import type { BookImportRepository } from "../../application/ports/BookImportRepository";
+import type { ImportDuplicate, ImportedBookDetails, ImportResult } from "../../application/ports/ImportedBookDetails";
 import type { CoverChange } from "../../application/ports/CoverStorage";
 import type { BookRepository } from "../../application/ports/BookRepository";
 import { Book, type BookDetails, type BookIdentity } from "../../domain/entities/Book";
@@ -7,6 +9,10 @@ import type { Database } from "./Database";
 type BookRow = BookIdentity & Omit<BookDetails, "authorNames"> & { authorNamesJson: string };
 type SavedBook = BookIdentity & Pick<BookDetails, "coverPath">;
 type SaveBook = (id: number | null, details: BookDetails, coverChange?: CoverChange) => Promise<SavedBook | null>;
+type SaveImport = (
+  details: BookDetails, imported: ImportedBookDetails, coverChange: CoverChange | undefined,
+  acknowledgedIds: readonly number[],
+) => Promise<SavedBook | { duplicates: ImportDuplicate[] } | null>;
 type DeleteBook = (id: number) => Promise<boolean>;
 
 const selectBooks = `SELECT books.id, books.created_at AS "createdAt", books.updated_at AS "updatedAt",
@@ -53,11 +59,12 @@ function fromRow(row: BookRow): Book {
   }
 }
 
-export class SqliteBookRepository implements BookRepository {
+export class SqliteBookRepository implements BookRepository, BookImportRepository {
   constructor(
     private readonly database: Pick<Database, "select">,
     private readonly saveBook: SaveBook,
     private readonly deleteBook: DeleteBook,
+    private readonly saveImport: SaveImport,
   ) {}
 
   async list(): Promise<readonly Book[]> {
@@ -74,6 +81,18 @@ export class SqliteBookRepository implements BookRepository {
     const saved = await this.write(null, book, coverChange);
     if (saved === null) throw new StorageError("SQLite did not return the inserted book.");
     return saved;
+  }
+
+  async insertImported(
+    book: Book, imported: ImportedBookDetails, cover: CoverChange | undefined, acknowledgedIds: readonly number[],
+  ): Promise<ImportResult> {
+    try {
+      const result = await this.saveImport(book.details, imported, cover, acknowledgedIds);
+      if (result === null) throw new Error("SQLite did not return the imported book.");
+      return "duplicates" in result ? { kind: "duplicates", matches: result.duplicates } : { kind: "saved" };
+    } catch (cause) {
+      throw new StorageError("Could not save this book.", cause);
+    }
   }
 
   update(id: number, book: Book, coverChange?: CoverChange): Promise<Book | null> {

@@ -1,0 +1,69 @@
+import { expect, test } from "vitest";
+import { BookImportAdapter } from "../../../src/application/adapters/BookImportAdapter";
+import { importConfidenceFields } from "../../../src/lib/importConfidenceFields";
+import { readImportFields } from "../../../src/ui/components/BookImportFields";
+import prompt from "../../../BOOK_RESEARCH_PROMPT.md?raw";
+
+const adapter = new BookImportAdapter();
+
+test("adapts the research prompt sample and strips JSON or Markdown tilde fences", () => {
+  const sample = prompt.slice(prompt.indexOf("\n{") + 1, prompt.lastIndexOf("\n```"));
+  const draft = adapter.parse("\uFEFF " + "```JSON\r\n" + sample + "\r\n```  ");
+  expect(draft.book).toMatchObject({
+    title: "Example Title", subtitle: null, authorNames: ["Jane Doe"], publisher: null, publishedYear: 2015,
+    pageCount: null, seriesName: null, seriesNumber: null,
+  });
+  expect(draft.authors).toEqual([
+    { name: "Jane Doe", bio: null, bornYear: 1960, diedYear: null, nationality: "British" },
+  ]);
+  expect(draft.tags).toEqual(["society", "Idea one", "Memory"]);
+  expect(draft.ideaNote).toContain("### Key ideas\n- Idea one");
+  expect(draft.ideaNote).toContain("### Themes\n- Memory");
+  expect(draft.related[0]).toMatchObject({ title: "Another Book", relation: "similar topic" });
+  expect(importConfidenceFields(draft.confidenceNotes)).toEqual(new Set(["publisher", "pageCount"]));
+  expect(adapter.parse(`~~~json\n${sample}\n~~~`)).toEqual(draft);
+});
+
+test("accepts missing or null optional fields and rejects missing identity, malformed and unsupported JSON", () => {
+  const draft = adapter.parse(JSON.stringify({
+    schema_version: 1, title: " Minimal ", authors: null, isbn: null, genres: null, series: null,
+  }));
+  expect(draft.book).toMatchObject({ title: "Minimal", isbn: null, authorNames: [] });
+  expect(draft.genres).toEqual([]);
+  expect(draft.ideaNote).toBe("");
+  expect(() => adapter.parse('{"schema_version":1}')).toThrow(/title/);
+  expect(() => adapter.parse('{"title":"Example"}')).toThrow(/schema_version.*version 1/);
+  expect(() => adapter.parse('{"schema_version":2,"title":"Example"}')).toThrow(/schema_version.*version 1/);
+  expect(() => adapter.parse('{"schema_version":1,"title":"X","page_count":"99"}')).toThrow(/page_count/);
+  expect(() => adapter.parse('{"schema_version":1,"title":"X","rating":5}')).toThrow(/rating/);
+  expect(() => adapter.parse('{"title":')).toThrow(/not valid JSON/);
+  expect(() => adapter.parse("  ")).toThrow(/paste book json/i);
+});
+
+test("uses edited form values and includes quotes only when individually selected", () => {
+  const draft = adapter.parse(JSON.stringify({
+    schema_version: 1, title: "Sample", authors: [{ name: "Jane Doe" }],
+    notable_quotes: ["Quote one", "Quote two"], related_books: [{ title: "Suggestion" }],
+    confidence_notes: "Check authors[0].born_year and notable_quotes.",
+  }));
+  const form = new FormData();
+  form.set("import-author-0-name", "Doe, Jane");
+  form.set("import-author-0-born", "1960");
+  form.set("import-other-authors", "Second Author\r\n\r\nThird Author");
+  form.set("import-genres", "History");
+  form.set("import-tags", " society\n memory ");
+  form.set("import-idea", "Edited starter note");
+  form.set("import-quote-1", "on");
+  expect(importConfidenceFields(draft.confidenceNotes)).toEqual(new Set(["authors", "bornYear", "quotes"]));
+  expect(readImportFields(form, draft)).toEqual({
+    authorNames: ["Doe, Jane", "Second Author", "Third Author"],
+    details: {
+      authors: [{ name: "Doe, Jane", bornYear: 1960, diedYear: null, bio: null, nationality: null }],
+      genres: ["History"], tags: ["society", "memory"],
+      notes: [
+        { kind: "idea", content: "Edited starter note", page: null },
+        { kind: "quote", content: "Quote two", page: null },
+      ],
+    },
+  });
+});

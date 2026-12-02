@@ -13,6 +13,9 @@ use crate::covers::{
 
 use super::cover_write::remove_released_cover;
 use super::database_pool;
+use super::import_write::{
+    ImportDuplicate, ImportedBookDetails, find_duplicates, save_import_details,
+};
 
 const INSERT: &str = include_str!("../../../src/infrastructure/sqlite/book-queries/insert.sql");
 const UPDATE: &str = include_str!("../../../src/infrastructure/sqlite/book-queries/update.sql");
@@ -32,6 +35,13 @@ pub(crate) struct BookIdentity {
     cover_path: Option<String>,
 }
 
+#[derive(Serialize)]
+#[serde(untagged)]
+pub(crate) enum SaveBookResult {
+    Saved(BookIdentity),
+    Duplicates { duplicates: Vec<ImportDuplicate> },
+}
+
 #[tauri::command]
 pub(crate) async fn save_book<R: Runtime>(
     app: AppHandle<R>,
@@ -40,7 +50,11 @@ pub(crate) async fn save_book<R: Runtime>(
     id: Option<i64>,
     details: Value,
     cover_change: Option<CoverChange>,
-) -> Result<Option<BookIdentity>, String> {
+    imported: Option<ImportedBookDetails>,
+) -> Result<Option<SaveBookResult>, String> {
+    if id.is_some() && imported.is_some() {
+        return Err("Import can only create a new book.".into());
+    }
     let pool = database_pool(&instances).await?;
     let root = app.path().app_data_dir();
     let change = match cover_change {
@@ -56,7 +70,7 @@ pub(crate) async fn save_book<R: Runtime>(
             .as_ref()
             .map(CoverFiles::<JpegImageProcessor>::relative_path)
     });
-    let result = save(&pool, id, details, change).await;
+    let result = save(&pool, id, details, change, imported).await;
     if result.is_err() {
         if let (Ok(root), Some(incoming)) = (&root, incoming) {
             remove_released_cover(&pool, storage.0, root, &incoming).await;
@@ -82,9 +96,35 @@ async fn save(
     id: Option<i64>,
     details: Value,
     change: Option<CoverUpdate<'_>>,
-) -> Result<Option<(BookIdentity, Option<String>)>, CoverError> {
+    imported: Option<ImportedBookDetails>,
+) -> Result<Option<(SaveBookResult, Option<String>)>, CoverError> {
     let json = details.to_string();
     let mut transaction = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let mut names = Vec::new();
+    if let Some(imported) = &imported {
+        names = details["authorNames"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        // Check and insert under the same writer lock so the duplicate decision stays current.
+        let duplicates = find_duplicates(
+            &mut transaction,
+            details["title"].as_str().unwrap_or_default(),
+            details["isbn"].as_str(),
+            &names,
+        )
+        .await?;
+        if duplicates
+            .iter()
+            .any(|candidate| !imported.acknowledged_ids.contains(&candidate.id))
+        {
+            transaction.rollback().await?;
+            return Ok(Some((SaveBookResult::Duplicates { duplicates }, None)));
+        }
+    }
+
     let row: Option<(i64, String, String, Option<String>)> = match id {
         Some(id) => {
             sqlx::query_as(UPDATE)
@@ -106,19 +146,23 @@ async fn save(
         return Ok(None);
     };
 
-    sqlx::query(INSERT_AUTHORS)
-        .bind(&json)
-        .execute(&mut *transaction)
-        .await?;
-    sqlx::query(DELETE_LINKS)
-        .bind(id)
-        .execute(&mut *transaction)
-        .await?;
-    sqlx::query(INSERT_LINKS)
-        .bind(&json)
-        .bind(id)
-        .execute(&mut *transaction)
-        .await?;
+    if let Some(imported) = imported {
+        save_import_details(&mut transaction, id, &names, imported).await?;
+    } else {
+        sqlx::query(INSERT_AUTHORS)
+            .bind(&json)
+            .execute(&mut *transaction)
+            .await?;
+        sqlx::query(DELETE_LINKS)
+            .bind(id)
+            .execute(&mut *transaction)
+            .await?;
+        sqlx::query(INSERT_LINKS)
+            .bind(&json)
+            .bind(id)
+            .execute(&mut *transaction)
+            .await?;
+    }
     let mut released = None;
     if let Some((storage, root, cover)) = change {
         let next = cover
@@ -141,12 +185,12 @@ async fn save(
     transaction.commit().await?;
 
     Ok(Some((
-        BookIdentity {
+        SaveBookResult::Saved(BookIdentity {
             id,
             created_at,
             updated_at,
             cover_path,
-        },
+        }),
         released,
     )))
 }
@@ -154,7 +198,7 @@ async fn save(
 #[cfg(test)]
 mod tests {
     use super::super::DATABASE_URL;
-    use super::{BookIdentity, CoverError, save as save_with_cover};
+    use super::{BookIdentity, CoverError, SaveBookResult, save as save_with_cover};
     use serde_json::json;
     use sqlx::SqlitePool;
     use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
@@ -164,9 +208,12 @@ mod tests {
         id: Option<i64>,
         details: serde_json::Value,
     ) -> Result<Option<BookIdentity>, CoverError> {
-        Ok(save_with_cover(pool, id, details, None)
+        Ok(save_with_cover(pool, id, details, None, None)
             .await?
-            .map(|(book, _)| book))
+            .and_then(|(result, _)| match result {
+                SaveBookResult::Saved(book) => Some(book),
+                SaveBookResult::Duplicates { .. } => None,
+            }))
     }
 
     #[test]

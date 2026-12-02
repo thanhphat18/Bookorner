@@ -1,13 +1,20 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import type { BookImportDraft } from "../../application/adapters/BookImportAdapter";
+import type { ImportDuplicate, ImportedBookDetails } from "../../application/ports/ImportedBookDetails";
+import type { BookImportService } from "../../application/services/BookImportService";
+import { bookAuthorField, readBookAuthorField } from "../../lib/bookAuthorField";
+import { importConfidenceFields, type ImportConfidenceField } from "../../lib/importConfidenceFields";
 import type { CoverChange } from "../../application/ports/CoverStorage";
 import type { CoverService } from "../../application/services/CoverService";
 import type { BookService } from "../../application/services/BookService";
-import { bookFormats, bookSourceTypes, type Book, type BookDetails, type BookInput } from "../../domain/entities/Book";
+import { bookFormats, bookSourceTypes, type Book, type BookInput } from "../../domain/entities/Book";
 import { NotFoundError } from "../../domain/errors/NotFoundError";
 import { ValidationError } from "../../domain/errors/ValidationError";
 import { readingStatuses } from "../../domain/value-objects/ReadingStatus";
 
 import { formatLabels, sourceTypeLabels } from "../components/BookPresentation";
+import { BookImportFields, ImportedAuthors, readImportFields } from "../components/BookImportFields";
+import { BookImportPaste } from "../components/BookImportPaste";
 import { CoverPicker, type CoverDraft } from "../components/CoverPicker";
 
 interface PageProps {
@@ -15,9 +22,13 @@ interface PageProps {
   readonly covers: CoverService;
   readonly bookId: number | null;
   readonly onClose: () => void;
+  readonly importService?: BookImportService;
+  readonly onOpenExisting: (id: number) => void;
 }
 
-export function BookFormPage({ service, covers, bookId, onClose }: PageProps) {
+export function BookFormPage({ service, covers, bookId, onClose, importService, onOpenExisting }: PageProps) {
+  const [pasting, setPasting] = useState(false);
+  const [preview, setPreview] = useState<{ draft: BookImportDraft; revision: number }>();
   const [book, setBook] = useState<Book | null>(null);
   const [loadError, setLoadError] = useState("");
 
@@ -49,18 +60,34 @@ export function BookFormPage({ service, covers, bookId, onClose }: PageProps) {
     );
   }
 
-  return <BookEditor service={service} covers={covers} bookId={bookId} initial={book?.details} onClose={onClose} />;
+  return (
+    <>
+      <div hidden={pasting}>
+        <BookEditor key={preview?.revision ?? 0} service={service} covers={covers} bookId={bookId}
+          initial={preview?.draft.book ?? book?.details} onClose={onClose} onOpenExisting={onOpenExisting}
+          importService={importService} draft={preview?.draft}
+          onBeginImport={importService ? () => setPasting(true) : undefined} />
+      </div>
+      {pasting && importService && (
+        <BookImportPaste service={importService} onCancel={() => setPasting(false)} onPreview={(draft) => {
+          setPreview((current) => ({ draft, revision: (current?.revision ?? 0) + 1 }));
+          setPasting(false);
+        }} />
+      )}
+    </>
+  );
 }
 
 interface EditorProps extends PageProps {
-  readonly initial?: BookDetails;
+  readonly initial?: BookInput;
+  readonly draft?: BookImportDraft;
+  readonly onBeginImport?: () => void;
 }
 
 const control = "mt-1 w-full rounded-lg border border-slate-400 bg-white px-3 py-2 text-base dark:bg-slate-900";
 const button = "rounded-lg px-4 py-2 font-semibold disabled:opacity-50";
 
-function inputFromForm(form: HTMLFormElement): BookInput {
-  const data = new FormData(form);
+function inputFromForm(data: FormData, multilineAuthors: boolean): BookInput {
   const text = (name: string) => String(data.get(name) ?? "").trim();
   const optional = (name: string) => text(name) || null;
   const number = (name: string) => text(name) === "" ? null : Number(text(name));
@@ -71,7 +98,7 @@ function inputFromForm(form: HTMLFormElement): BookInput {
   return {
     title: text("title"),
     subtitle: optional("subtitle"),
-    authorNames: text("authors").split(","),
+    authorNames: readBookAuthorField(text("authors"), multilineAuthors),
     isbn: optional("isbn"),
     language: optional("language"),
     publisher: optional("publisher"),
@@ -103,7 +130,7 @@ function Group({ title, children }: { readonly title: string; readonly children:
 }
 
 interface FieldProps {
-  readonly label: string;
+  readonly label: ReactNode;
   readonly name: string;
   readonly value?: string | number | null;
   readonly type?: "date" | "number" | "text";
@@ -140,7 +167,18 @@ function Select({ label, name, value, options }: FieldProps & { readonly options
   );
 }
 
-function BookEditor({ service, covers, bookId, initial, onClose }: EditorProps) {
+function BookEditor({
+  service, covers, bookId, initial, onClose, draft, importService, onBeginImport, onOpenExisting,
+}: EditorProps) {
+  const [duplicates, setDuplicates] = useState<{
+    readonly matches: readonly ImportDuplicate[];
+    readonly input: BookInput;
+    readonly details: ImportedBookDetails;
+  }>();
+  const duplicateHeading = useRef<HTMLHeadingElement>(null);
+  const authors = bookAuthorField(initial?.authorNames);
+  const confidence = importConfidenceFields(draft?.confidenceNotes ?? "");
+  useEffect(() => { if (duplicates) duplicateHeading.current?.focus(); }, [duplicates]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -161,21 +199,47 @@ function BookEditor({ service, covers, bookId, initial, onClose }: EditorProps) 
     }
   }
 
-  async function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (saving || picking) return;
+  function label(caption: string, ...fields: ImportConfidenceField[]): ReactNode {
+    if (!fields.some((field) => confidence.has(field))) return caption;
+    return <>{caption} <span className="rounded bg-amber-100 px-1 text-xs text-amber-950 dark:bg-amber-900 dark:text-amber-100">Verify me</span></>;
+  }
 
-    const input = inputFromForm(event.currentTarget);
+  function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving || picking || duplicates) return;
+
+    const form = new FormData(event.currentTarget);
+    const input = inputFromForm(form, authors.multiline);
+    if (!draft) {
+      void persist(input);
+      return;
+    }
+    if (!form.has("import-confirmed")) return;
+    try {
+      const { authorNames, details } = readImportFields(form, draft);
+      void persist({ ...input, authorNames }, details);
+    } catch (cause) {
+      setError(cause instanceof ValidationError ? cause.message : "Check the imported author details.");
+    }
+  }
+
+  async function persist(input: BookInput, imported?: ImportedBookDetails, acknowledgedIds?: readonly number[]) {
     const coverChange: CoverChange | undefined = cover
       ? { kind: "replace", source: cover.source }
       : cover === null ? { kind: "remove" } : undefined;
     setSaving(true);
     setError("");
     try {
-      if (bookId === null) {
-        await service.create(input, coverChange);
-      } else {
+      if (bookId !== null) {
         await service.update(bookId, input, coverChange);
+      } else if (importService && imported) {
+        const result = await importService.save(input, imported, coverChange, acknowledgedIds);
+        if (result.kind === "duplicates") {
+          setDuplicates({ matches: result.matches, input, details: imported });
+          return;
+        }
+      } else {
+        await service.create(input, coverChange);
       }
       onClose();
     } catch (cause) {
@@ -184,6 +248,7 @@ function BookEditor({ service, covers, bookId, initial, onClose }: EditorProps) 
         : coverChange?.kind === "replace"
           ? "Could not save this book with the selected image. Your changes are still in the form. Check the image or choose another one."
           : "Could not save this book. Your changes are still in the form.");
+    } finally {
       setSaving(false);
     }
   }
@@ -193,19 +258,32 @@ function BookEditor({ service, covers, bookId, initial, onClose }: EditorProps) 
       <h2 id="book-form-heading" className="text-3xl font-semibold tracking-tight">
         {bookId === null ? "Add book" : "Edit book"}
       </h2>
+      {onBeginImport && (
+        <button type="button" className="mt-3 text-sm font-medium underline" onClick={onBeginImport}
+          disabled={saving || picking || !!duplicates}>{draft ? "Paste different JSON" : "Import AI JSON"}</button>
+      )}
+      {draft?.confidenceNotes && (
+        <aside aria-label="Import confidence notes" className="mt-4 rounded-lg border border-amber-500 p-3">
+          <h3 className="font-semibold">Verify imported information</h3>
+          <p className="mt-1 wrap-break-word whitespace-pre-wrap text-sm">{draft.confidenceNotes}</p>
+        </aside>
+      )}
       <form className="mt-5 space-y-4" onSubmit={save}>
-        <fieldset disabled={saving || picking} className="space-y-4">
+        <fieldset disabled={saving || picking || !!duplicates} className="space-y-4">
           <Group title="Identity">
-            <Field label="Title (required)" name="title" value={initial?.title} required />
-            <Field label="Subtitle" name="subtitle" value={initial?.subtitle} />
-            <Field label="Authors (comma-separated)" name="authors" value={initial?.authorNames.join(", ")} />
-            <Field label="ISBN" name="isbn" value={initial?.isbn} />
-            <Field label="Language" name="language" value={initial?.language} />
-            <Field label="Publisher" name="publisher" value={initial?.publisher} />
-            <Field label="Published year" name="publishedYear" type="number" step="any" value={initial?.publishedYear} />
-            <Field label="Page count" name="pageCount" type="number" step="any" value={initial?.pageCount} />
-            <Field label="Series name" name="seriesName" value={initial?.seriesName} />
-            <Field label="Series number" name="seriesNumber" type="number" step="any" value={initial?.seriesNumber} />
+            <Field label={label("Title (required)", "title")} name="title" value={initial?.title} required />
+            <Field label={label("Subtitle", "subtitle")} name="subtitle" value={initial?.subtitle} />
+            {draft && <ImportedAuthors draft={draft} label={label} />}
+            {!draft && (authors.multiline
+              ? <Area label="Authors (one per line)" name="authors" value={authors.value} />
+              : <Field label="Authors (comma-separated)" name="authors" value={authors.value} />)}
+            <Field label={label("ISBN", "isbn")} name="isbn" value={initial?.isbn} />
+            <Field label={label("Language", "language")} name="language" value={initial?.language} />
+            <Field label={label("Publisher", "publisher")} name="publisher" value={initial?.publisher} />
+            <Field label={label("Published year", "publishedYear")} name="publishedYear" type="number" step="any" value={initial?.publishedYear} />
+            <Field label={label("Page count", "pageCount")} name="pageCount" type="number" step="any" value={initial?.pageCount} />
+            <Field label={label("Series name", "series", "seriesName")} name="seriesName" value={initial?.seriesName} />
+            <Field label={label("Series number", "series", "seriesNumber")} name="seriesNumber" type="number" step="any" value={initial?.seriesNumber} />
           </Group>
           <Group title="Cover">
             <CoverPicker service={covers} currentPath={initial?.coverPath} title={initial?.title ?? "Book"}
@@ -232,22 +310,53 @@ function BookEditor({ service, covers, bookId, initial, onClose }: EditorProps) 
             <Field label="Location" name="location" value={initial?.location} />
           </Group>
           <Group title="Context">
-            <Area label="Summary" name="summary" value={initial?.summary} />
-            <Area label="Context" name="context" value={initial?.context} />
+            <Area label={label("Summary", "summary")} name="summary" value={initial?.summary} />
+            <Area label={label("Context", "context")} name="context" value={initial?.context} />
             <Field label="Key takeaway" name="keyTakeaway" value={initial?.keyTakeaway} />
           </Group>
+          {draft && (
+            <>
+              <Group title="Imported suggestions"><BookImportFields draft={draft} label={label} /></Group>
+              <label className="flex items-center gap-2 text-sm font-medium">
+                <input type="checkbox" name="import-confirmed" required />
+                I reviewed the imported information and want to save a new book.
+              </label>
+            </>
+          )}
         </fieldset>
 
         {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
         <div className="flex gap-3">
-          <button type="submit" disabled={saving || picking} className={`${button} bg-indigo-700 text-white enabled:hover:bg-indigo-800`}>
-            {saving ? "Saving…" : "Save book"}
+          <button type="submit" disabled={saving || picking || !!duplicates} className={`${button} bg-indigo-700 text-white enabled:hover:bg-indigo-800`}>
+            {saving ? "Saving…" : draft ? "Save imported book" : "Save book"}
           </button>
-          <button type="button" disabled={saving || picking} onClick={onClose} className={`${button} border border-slate-300 dark:border-slate-700`}>
+          <button type="button" disabled={saving || picking || !!duplicates} onClick={onClose} className={`${button} border border-slate-300 dark:border-slate-700`}>
             Cancel
           </button>
         </div>
       </form>
+      {duplicates && (
+        <section aria-labelledby="import-duplicates" className="mt-5 space-y-3 rounded-lg border border-amber-500 p-4">
+          <h3 ref={duplicateHeading} tabIndex={-1} id="import-duplicates" className="font-semibold">Possible duplicate books</h3>
+          <ul className="space-y-2">
+            {duplicates.matches.map(({ id, title, authors, reason }) => (
+              <li key={id} className="flex flex-wrap items-center gap-2">
+                <span>{title}{authors.length > 0 && ` by ${authors.join(", ")}`} ({reason})</span>
+                <button type="button" disabled={saving} className="text-sm font-medium underline"
+                  onClick={() => onOpenExisting(id)} aria-label={`Open existing book ${title}`}>Open existing</button>
+              </li>
+            ))}
+          </ul>
+          <div className="flex flex-wrap gap-3">
+            <button type="button" disabled={saving} className={`${button} bg-indigo-700 text-white`}
+              onClick={() => persist(duplicates.input, duplicates.details, duplicates.matches.map(({ id }) => id))}>
+              Create anyway
+            </button>
+            <button type="button" disabled={saving} className={`${button} border border-slate-400`}
+              onClick={() => setDuplicates(undefined)}>Cancel</button>
+          </div>
+        </section>
+      )}
     </section>
   );
 }

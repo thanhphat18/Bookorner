@@ -1,5 +1,5 @@
 use serde::Serialize;
-use sqlx::SqlitePool;
+use sqlx::{SqliteConnection, SqlitePool};
 use tauri::State;
 use tauri_plugin_sql::{DbInstances, DbPool};
 
@@ -43,10 +43,21 @@ async fn attach(
 ) -> Result<AttachedTag, sqlx::Error> {
     // Take the write lock before searching so concurrent saves reuse the same tag.
     let mut transaction = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let tag = attach_in_transaction(&mut transaction, book_id, name, kind).await?;
+    transaction.commit().await?;
+    Ok(tag)
+}
+
+pub(super) async fn attach_in_transaction(
+    connection: &mut SqliteConnection,
+    book_id: i64,
+    name: &str,
+    kind: &str,
+) -> Result<AttachedTag, sqlx::Error> {
     let folded = name.to_lowercase();
     let existing = sqlx::query_as::<_, (i64, String)>(LIST)
         .bind(kind)
-        .fetch_all(&mut *transaction)
+        .fetch_all(&mut *connection)
         .await?
         .into_iter()
         .find(|(_, candidate)| candidate.to_lowercase() == folded);
@@ -56,7 +67,7 @@ async fn attach(
             let inserted = sqlx::query(INSERT)
                 .bind(name)
                 .bind(kind)
-                .execute(&mut *transaction)
+                .execute(&mut *connection)
                 .await?;
             (inserted.last_insert_rowid(), name.into())
         }
@@ -64,9 +75,8 @@ async fn attach(
     sqlx::query(ATTACH)
         .bind(book_id)
         .bind(id)
-        .execute(&mut *transaction)
+        .execute(&mut *connection)
         .await?;
-    transaction.commit().await?;
     Ok(AttachedTag { id, name })
 }
 
