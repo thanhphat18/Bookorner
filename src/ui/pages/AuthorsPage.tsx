@@ -8,6 +8,7 @@ export function AuthorsPage({ service, onOpen }: {
 }) {
   const [authors, setAuthors] = useState<readonly AuthorSummary[] | null>(null);
   const [error, setError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -16,14 +17,20 @@ export function AuthorsPage({ service, onOpen }: {
       () => { if (active) setError(true); },
     );
     return () => { active = false; };
-  }, [service]);
+  }, [service, attempt]);
 
   return (
     <section aria-labelledby="authors-heading">
       <h2 id="authors-heading" className="text-3xl font-semibold tracking-tight">Authors</h2>
-      {error && <p role="alert" className="mt-4">Could not load authors. Reopen this page and try again.</p>}
-      {authors === null && !error && <p role="status" className="mt-4">Loading authors…</p>}
-      {authors?.length === 0 && <p className="mt-4">Authors appear here when you save a book with an author.</p>}
+      {error && <div className="page-state mt-4">
+        <p role="alert">Could not load authors.</p>
+        <button type="button" className="state-action" onClick={() => {
+          setError(false);
+          setAttempt((previous) => previous + 1);
+        }}>Retry loading authors</button>
+      </div>}
+      {authors === null && !error && <p role="status" className="page-state mt-4">Loading authors…</p>}
+      {authors?.length === 0 && <p className="page-state mt-4">Authors appear here when you save a book with an author.</p>}
       {authors && authors.length > 0 && (
         <ul className="mt-5 divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white dark:divide-slate-700 dark:border-slate-800 dark:bg-slate-900">
           {authors.map(({ author, bookCount }) => (

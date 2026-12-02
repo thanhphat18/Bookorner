@@ -24,8 +24,8 @@ export function StatsPage({ service }: { readonly service: StatsService }) {
   return (
     <section aria-labelledby="stats-heading">
       <h2 id="stats-heading" className="text-3xl font-semibold tracking-tight">Reading statistics</h2>
-      {failed && <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-300">Could not load reading statistics.</p>}
-      {!summary && !failed && <p role="status" className="mt-3 text-sm">Loading reading statistics…</p>}
+      {failed && <p role="alert" className="page-state mt-4">Could not load reading statistics.</p>}
+      {!summary && !failed && <p role="status" className="page-state mt-4">Loading reading statistics…</p>}
       {summary && (
         <>
           <dl className="mt-5 grid gap-4 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-3 dark:border-slate-800 dark:bg-slate-900">

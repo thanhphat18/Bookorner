@@ -43,7 +43,7 @@ interface BookBoardPageProps {
 function OverviewField({ title, text }: { readonly title: string; readonly text: string | null }) {
   return (
     <div>
-      <h4 className="font-medium">{title}</h4>
+      <h3 className="font-medium">{title}</h3>
       {text
         ? <p className="mt-1 wrap-break-word whitespace-pre-wrap">{text}</p>
         : <p className="mt-1 text-slate-600 dark:text-slate-300">Nothing added yet.</p>}
@@ -51,10 +51,11 @@ function OverviewField({ title, text }: { readonly title: string; readonly text:
   );
 }
 
-export function BookBoardPage({ service, covers, notes, reviews, tags, bookId, connections, onOpenBook, onBack, onEdit, onDelete, onDeleted }: BookBoardPageProps) {
+export default function BookBoardPage({ service, covers, notes, reviews, tags, bookId, connections, onOpenBook, onBack, onEdit, onDelete, onDeleted }: BookBoardPageProps) {
   const back = useRef<HTMLButtonElement>(null);
   const [book, setBook] = useState<Book | null>(null);
   const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
   const [tab, setTab] = useState<BoardTab>("overview");
   const [opened, setOpened] = useState<ReadonlySet<BoardTab>>(() => new Set(["overview"]));
 
@@ -80,15 +81,21 @@ export function BookBoardPage({ service, covers, notes, reviews, tags, bookId, c
       },
     );
     return () => { active = false; };
-  }, [service, bookId]);
+  }, [service, bookId, attempt]);
 
   return (
     <section aria-label="Book Board">
       <button ref={back} type="button" onClick={onBack} className="mb-6 text-sm font-medium text-indigo-800 underline dark:text-indigo-200">
         Back to Library
       </button>
-      {error && <p role="alert">{error}</p>}
-      {book === null && !error && <p role="status">Loading book…</p>}
+      {error && <div className="page-state">
+        <p role="alert">{error}</p>
+        <button type="button" className="state-action" onClick={() => {
+          setError("");
+          setAttempt((previous) => previous + 1);
+        }}>Retry loading book</button>
+      </div>}
+      {book === null && !error && <p role="status" className="page-state">Loading book…</p>}
       {book && (
         <>
           <header className="flex items-start gap-5 rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-slate-900">

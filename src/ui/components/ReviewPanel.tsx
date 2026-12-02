@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { ReviewBook, ReviewDraft } from "../../application/ports/ReviewRepository";
 import type { ReviewService } from "../../application/services/ReviewService";
 import { UndoStack } from "../../domain/structures/UndoStack";
+import { isCommandKey } from "../keyboard";
 import { MarkdownEditor } from "./MarkdownEditor";
 
 interface ReviewPanelProps {
@@ -62,14 +63,18 @@ export function ReviewPanel({ service, book, initial, onSaved }: ReviewPanelProp
   }
 
   return (
-    <section aria-label="Book review" className="space-y-4">
+    <section aria-label="Book review" className="space-y-4" onKeyDown={(event) => {
+      if (!isCommandKey(event.nativeEvent, "s")) return;
+      event.preventDefault();
+      if (status === "pending" || status === "failed") setRequest({ draft, delay: 0 });
+    }}>
       <fieldset>
         <legend className="font-medium">Your rating</legend>
         <div className="mt-1 flex flex-wrap items-center gap-2">
           {[1, 2, 3, 4, 5].map((rating) => (
             <button key={rating} type="button" aria-label={`Rate ${rating} out of 5`}
               aria-pressed={draft.rating === rating} onClick={() => edit({ rating })}
-              className={`text-2xl ${rating <= (draft.rating ?? 0) ? "text-amber-700 dark:text-amber-300" : "text-slate-600 dark:text-slate-400"}`}>
+              className={`min-h-8 min-w-8 rounded text-2xl ${rating <= (draft.rating ?? 0) ? "text-amber-700 dark:text-amber-300" : "text-slate-600 dark:text-slate-400"}`}>
               {rating <= (draft.rating ?? 0) ? "★" : "☆"}
             </button>
           ))}
@@ -91,12 +96,12 @@ export function ReviewPanel({ service, book, initial, onSaved }: ReviewPanelProp
         <button type="button" className="underline disabled:opacity-50" disabled={!history.canUndo} onClick={() => edit({ text: history.undo() })}>Undo</button>
         <button type="button" className="underline disabled:opacity-50" disabled={!history.canRedo} onClick={() => edit({ text: history.redo() })}>Redo</button>
         {(status === "pending" || status === "failed") &&
-          <button type="button" className="font-semibold underline" onClick={() => setRequest({ draft, delay: 0 })}>
+          <button type="button" aria-keyshortcuts="Meta+S" className="font-semibold underline" onClick={() => setRequest({ draft, delay: 0 })}>
             {status === "failed" ? "Retry save" : "Save now"}
           </button>}
       </div>
-      {backupError && <p role="alert">{backupError}</p>}
-      {status === "failed" && <p role="alert">Could not save this review. Your text is still in the editor.</p>}
+      {backupError && <p role="alert" className="page-state">{backupError}</p>}
+      {status === "failed" && <p role="alert" className="page-state">Could not save this review. Your text is still in the editor.</p>}
       <p role="status" className="text-sm text-slate-600 dark:text-slate-300">
         {status === "saved" ? "Saved" : status === "pending" ? "Unsaved changes" : status === "saving" ? "Saving…" : ""}
       </p>

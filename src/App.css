@@ -1,1 +1,45 @@
 @import "tailwindcss";
+
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, sans-serif;
+  background: var(--color-slate-50);
+  color: var(--color-slate-900);
+  accent-color: var(--color-indigo-700);
+  --focus-ring: var(--color-indigo-700);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    background: var(--color-slate-950);
+    color: var(--color-slate-100);
+    accent-color: var(--color-indigo-400);
+    --focus-ring: var(--color-indigo-300);
+  }
+}
+
+@layer base {
+  :where(button, a, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  :where(button, summary):not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+@layer components {
+  .page-state {
+    @apply rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200;
+  }
+
+  .page-state [role="alert"],
+  p.page-state[role="alert"] {
+    @apply text-red-700 dark:text-red-300;
+  }
+
+  .state-action {
+    @apply mt-2 min-h-8 rounded-sm text-left font-semibold text-indigo-800 underline underline-offset-2 dark:text-indigo-200;
+  }
+}

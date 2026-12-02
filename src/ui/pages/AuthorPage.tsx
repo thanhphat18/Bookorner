@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import type { AuthorProfile, AuthorSummary } from "../../application/ports/AuthorRepository";
 import type { AuthorService } from "../../application/services/AuthorService";
+import { isCommandKey } from "../keyboard";
 
 interface AuthorPageProps {
   readonly service: AuthorService;
@@ -41,6 +42,7 @@ export function AuthorPage({ service, authorId, onBack, onMerged, onOpenBook }: 
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy) return;
     const fields = new FormData(event.currentTarget);
     setBusy(true);
     setError("");
@@ -101,9 +103,9 @@ export function AuthorPage({ service, authorId, onBack, onMerged, onOpenBook }: 
   return (
     <section aria-label="Author profile">
       <button type="button" onClick={onBack} className="mb-6 text-sm font-medium underline">Back to Authors</button>
-      {error && <p role="alert" className="mb-4">{error}</p>}
+      {error && <p role="alert" className="page-state mb-4">{error}</p>}
       {notice && <p role="status" className="mb-4">{notice}</p>}
-      {!author && !error && <p role="status">Loading author…</p>}
+      {!author && !error && <p role="status" className="page-state">Loading author…</p>}
       {author && (
         <>
           <h2 className="wrap-break-word text-3xl font-semibold tracking-tight">{author.name}</h2>
@@ -124,7 +126,11 @@ export function AuthorPage({ service, authorId, onBack, onMerged, onOpenBook }: 
             </>
           )}
           {mode === "edit" && (
-            <form onSubmit={save} className="mt-5 max-w-lg">
+            <form onSubmit={save} className="mt-5 max-w-lg" onKeyDown={(event) => {
+              if (!isCommandKey(event.nativeEvent, "s")) return;
+              event.preventDefault();
+              if (!busy) event.currentTarget.requestSubmit();
+            }}>
               <fieldset disabled={busy} className="space-y-3">
                 <legend className="font-semibold">Edit author</legend>
                 <label className="block">Name<input name="name" required defaultValue={author.name} className={fieldStyle} /></label>
@@ -135,7 +141,7 @@ export function AuthorPage({ service, authorId, onBack, onMerged, onOpenBook }: 
                 </div>
                 <label className="block">Biography<textarea name="bio" rows={5} defaultValue={author.bio ?? ""} className={fieldStyle} /></label>
                 <div className="flex gap-2">
-                  <button type="submit" className={actionStyle}>Save details</button>
+                  <button type="submit" aria-keyshortcuts="Meta+S" className={actionStyle}>Save details</button>
                   <button type="button" className={actionStyle} onClick={cancel}>Cancel</button>
                 </div>
               </fieldset>

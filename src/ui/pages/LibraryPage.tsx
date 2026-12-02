@@ -5,6 +5,7 @@ import type { LibraryBook, LibraryFacetOptions } from "../../application/ports/L
 import type { LibraryService } from "../../application/services/LibraryService";
 import type { LibrarySort } from "../../application/strategies/LibrarySort";
 import type { BookFilters } from "../../domain/specifications/BookSpecification";
+import { isCommandKey } from "../keyboard";
 import { LibraryControls } from "../components/LibraryControls";
 import { LibraryBookCard } from "../components/LibraryBookCard";
 
@@ -55,7 +56,7 @@ export function LibraryPage({
 
   useEffect(() => {
     function focusSearch(event: KeyboardEvent) {
-      if (!event.metaKey || event.altKey || event.ctrlKey || event.shiftKey || event.key.toLowerCase() !== "f") return;
+      if (!isCommandKey(event, "f")) return;
       event.preventDefault();
       searchInput.current?.focus();
       searchInput.current?.select();
@@ -80,6 +81,7 @@ export function LibraryPage({
 
   useEffect(() => {
     let active = true;
+    setError(false);
     service.list({ search: debouncedSearch, filters, sort }).then(
       (savedBooks) => { if (active) { setBooks(savedBooks); setError(false); } },
       () => { if (active) { setBooks(null); setError(true); } },
@@ -120,17 +122,31 @@ export function LibraryPage({
 
       <LibraryControls searchInput={searchInput} search={search} onSearch={onSearch} filters={filters}
         onFilters={onFilters} facets={facets} sort={sort} onSort={onSort} />
-      {facetError && <p role="status" className="mt-2 text-sm">Could not load genres, tags and years.</p>}
+      {facetError && <div className="page-state mt-3">
+        <p role="status">Could not load genres, tags and years.</p>
+        <button type="button" className="state-action" onClick={() => setRevision((current) => current + 1)}>Retry filters</button>
+      </div>}
 
       {connections && <ReadNextShelf service={connections} onOpen={onOpen} />}
 
       <p role="status" className="sr-only">{announcement}</p>
-      {error && <p role="alert" className="mt-6">Could not load your books. Reopen Bookorner and try again.</p>}
-      {books === null && !error && <p role="status" className="mt-6">Loading books…</p>}
-      {books?.length === 0 && narrowed && <p className="mt-6">No books match your search and filters.</p>}
+      {error && <div className="page-state mt-6">
+        <p role="alert">Could not load your books.</p>
+        <button type="button" className="state-action" onClick={() => setRevision((current) => current + 1)}>Retry loading books</button>
+      </div>}
+      {books === null && !error && <p role="status" className="page-state mt-6">Loading books…</p>}
+      {books?.length === 0 && narrowed && <div className="page-state mt-6">
+        <p>No books match your search and filters.</p>
+        <button type="button" className="state-action" onClick={() => {
+          onSearch("");
+          onFilters({});
+          searchInput.current?.focus();
+        }}>Clear search and filters</button>
+      </div>}
       {books?.length === 0 && !narrowed && (
-        <div className="mt-6 rounded-2xl border border-dashed border-slate-300 p-8 text-center dark:border-slate-700">
+        <div className="mt-6 rounded-2xl border border-dashed border-slate-300 bg-white px-5 py-10 text-center dark:border-slate-700 dark:bg-slate-900">
           <h3 className="text-lg font-semibold">Your library is empty</h3>
+          <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">Start with a book you’re reading or want to read.</p>
           <button type="button" className={`mt-4 ${addButton}`} onClick={onAdd}>Add your first book</button>
         </div>
       )}

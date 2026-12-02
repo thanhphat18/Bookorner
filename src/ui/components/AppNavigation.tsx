@@ -12,10 +12,11 @@ interface AppNavigationProps {
   readonly active: NavigationDestination;
   readonly statsEnabled: boolean;
   readonly disabled: boolean;
+  readonly newBookShortcut: boolean;
   readonly onNavigate: (destination: NavigationDestination) => void;
 }
 
-export function AppNavigation({ active, onNavigate, statsEnabled, disabled }: AppNavigationProps) {
+export function AppNavigation({ active, onNavigate, statsEnabled, disabled, newBookShortcut }: AppNavigationProps) {
   return (
     <nav aria-label="Main navigation">
       <ul className="flex flex-wrap gap-1 sm:flex-col">
@@ -24,11 +25,13 @@ export function AppNavigation({ active, onNavigate, statsEnabled, disabled }: Ap
             <button
               type="button"
               disabled={disabled}
+              aria-keyshortcuts={id === "add" && newBookShortcut ? "Meta+N" : undefined}
               aria-current={active === id ? "page" : undefined}
               onClick={() => onNavigate(id)}
-              className="w-full rounded-lg px-3 py-2 text-left text-sm font-medium hover:bg-slate-200 aria-[current=page]:bg-indigo-100 aria-[current=page]:text-indigo-900 dark:hover:bg-slate-800 dark:aria-[current=page]:bg-indigo-950 dark:aria-[current=page]:text-indigo-100"
+              className="flex min-h-9 w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium hover:bg-slate-200 aria-[current=page]:bg-indigo-100 aria-[current=page]:text-indigo-900 dark:hover:bg-slate-800 dark:aria-[current=page]:bg-indigo-950 dark:aria-[current=page]:text-indigo-100"
             >
               {label}
+              {id === "add" && newBookShortcut && <kbd aria-hidden="true" className="text-xs text-slate-600 dark:text-slate-300">⌘N</kbd>}
             </button>
           </li>
         ))}

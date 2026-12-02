@@ -4,6 +4,7 @@ import { noteKinds, type Note, type NoteKind } from "../../domain/entities/Note"
 import { NotFoundError } from "../../domain/errors/NotFoundError";
 import { ValidationError } from "../../domain/errors/ValidationError";
 import { UndoStack } from "../../domain/structures/UndoStack";
+import { isCommandKey } from "../keyboard";
 import { MarkdownEditor } from "./MarkdownEditor";
 import { MarkdownText } from "./MarkdownText";
 
@@ -48,8 +49,8 @@ export function NotesPanel({ service, bookId }: { readonly service: NoteService;
 
   return (
     <section aria-label="Notes and Quotes" className="space-y-4">
-      {loadError && <p role="alert">Could not load notes. Reopen this book and try again.</p>}
-      {notes === null && !loadError && <p role="status">Loading notes…</p>}
+      {loadError && <p role="alert" className="page-state">Could not load notes. Reopen this book and try again.</p>}
+      {notes === null && !loadError && <p role="status" className="page-state">Loading notes…</p>}
       {notes !== null && notes.length > 0 && (
         <label className="flex flex-wrap items-center gap-2 text-sm">Show
           <select value={filter} className={control} onChange={(event) => {
@@ -84,8 +85,8 @@ export function NotesPanel({ service, bookId }: { readonly service: NoteService;
           </div>
         </div>
       )}
-      {notes?.length === 0 && <p>No notes yet.</p>}
-      {notes && notes.length > 0 && visibleNotes?.length === 0 && <p>No entries of this kind.</p>}
+      {notes?.length === 0 && editing === null && <p className="page-state">Add a note, quote, highlight or idea for this book.</p>}
+      {notes && notes.length > 0 && visibleNotes?.length === 0 && <p className="page-state">No entries of this kind.</p>}
       {visibleNotes?.map((note) => (
         <article className="rounded-xl border border-slate-300 p-4 dark:border-slate-700" key={note.id}>
           <div className="mb-2 flex flex-wrap items-center gap-2 text-sm">
@@ -151,9 +152,9 @@ function NoteEditor({ service, bookId, note, onCancel, onSaved }: NoteEditorProp
 
   return (
     <form ref={form} onSubmit={save} className="rounded-xl border border-slate-300 p-4 dark:border-slate-700" onKeyDown={(event) => {
-        if (event.metaKey && event.key === "Enter" && !event.nativeEvent.isComposing) {
+        if (isCommandKey(event.nativeEvent, "enter") || isCommandKey(event.nativeEvent, "s")) {
           event.preventDefault();
-          form.current?.requestSubmit();
+          if (!saving) form.current?.requestSubmit();
         }
       }}>
       <fieldset disabled={saving} className="space-y-3">
@@ -174,7 +175,7 @@ function NoteEditor({ service, bookId, note, onCancel, onSaved }: NoteEditorProp
           onChange={(next) => setContent(history.edit(next))} onKeyDown={handleShortcut} />
         {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
         <div className="flex flex-wrap gap-3 text-sm">
-          <button type="submit" className="rounded-lg bg-indigo-700 px-3 py-2 text-white" aria-keyshortcuts="Meta+Enter">Save note</button>
+          <button type="submit" className="rounded-lg bg-indigo-700 px-3 py-2 text-white" aria-keyshortcuts="Meta+Enter Meta+S">Save note</button>
           <button type="button" className="underline" onClick={onCancel}>Cancel</button>
           <button type="button" className="underline disabled:opacity-50" disabled={!history.canUndo} onClick={() => setContent(history.undo())}>Undo</button>
           <button type="button" className="underline disabled:opacity-50" disabled={!history.canRedo} onClick={() => setContent(history.redo())}>Redo</button>

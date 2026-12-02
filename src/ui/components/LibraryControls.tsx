@@ -49,10 +49,10 @@ export function LibraryControls({ searchInput, search, onSearch, filters, onFilt
   }
 
   return (
-    <div className="mt-5 space-y-3">
+    <div className="mt-5 space-y-3 rounded-xl border border-slate-200 bg-white p-3 sm:p-4 dark:border-slate-800 dark:bg-slate-900">
       <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-end">
         <label className="block text-sm font-medium">
-          Search books
+          <span className="flex items-center justify-between gap-2">Search books <kbd aria-hidden="true" className="text-xs text-slate-600 dark:text-slate-300">⌘F</kbd></span>
           <input ref={searchInput} type="search" value={search} onChange={(event) => onSearch(event.target.value)}
             aria-keyshortcuts="Meta+F" placeholder="Titles, authors, notes…"
             className={`mt-1 ${fieldStyle}`} />

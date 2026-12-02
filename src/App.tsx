@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import type { BookFilters } from "./domain/specifications/BookSpecification";
 import { defaultLibrarySort } from "./ui/components/LibraryControls";
 import type { AuthorService } from "./application/services/AuthorService";
@@ -13,14 +13,16 @@ import type { TagService } from "./application/services/TagService";
 import { AppNavigation, type NavigationDestination } from "./ui/components/AppNavigation";
 import { AuthorPage } from "./ui/pages/AuthorPage";
 import { AuthorsPage } from "./ui/pages/AuthorsPage";
-import { BookBoardPage } from "./ui/pages/BookBoardPage";
 import { BookFormPage } from "./ui/pages/BookFormPage";
 import { LibraryPage, type LibraryView } from "./ui/pages/LibraryPage";
 import { SettingsPage } from "./ui/pages/SettingsPage";
 import { StatsPage } from "./ui/pages/StatsPage";
 import type { MaintenanceService } from "./application/services/MaintenanceService";
 import type { StatsService } from "./application/services/StatsService";
+import { isCommandKey } from "./ui/keyboard";
 import "./App.css";
+
+const BookBoardPage = lazy(() => import("./ui/pages/BookBoardPage"));
 
 interface AppProps {
   readonly authors: AuthorService;
@@ -58,6 +60,20 @@ function App({ library, books, bookImport, authors, notes, reviews, tags, covers
   const [search, setSearch] = useState("");
   const [filters, setFilters] = useState<BookFilters>({});
   const [sort, setSort] = useState(defaultLibrarySort);
+
+  // Keep navigation shortcuts out of pages that can hold drafts or confirmations.
+  const canOpenNewBook = !restoring && ["library", "authors", "stats"].includes(page.kind);
+
+  useEffect(() => {
+    if (!canOpenNewBook) return;
+    function openNewBook(event: KeyboardEvent) {
+      if (!isCommandKey(event, "n")) return;
+      event.preventDefault();
+      setPage({ kind: "editor", id: null, returnToBoard: false });
+    }
+    window.addEventListener("keydown", openNewBook);
+    return () => window.removeEventListener("keydown", openNewBook);
+  }, [canOpenNewBook]);
 
   const active = page.kind === "editor"
     ? (page.id === null ? "add" : "library")
@@ -113,7 +129,7 @@ function App({ library, books, bookImport, authors, notes, reviews, tags, covers
       case "stats":
         return <StatsPage service={stats} />;
       case "board":
-        return <BookBoardPage
+        return <Suspense fallback={<p role="status" className="page-state">Opening book…</p>}><BookBoardPage
           key={page.id}
           service={books}
           covers={covers}
@@ -125,7 +141,7 @@ function App({ library, books, bookImport, authors, notes, reviews, tags, covers
           onDelete={() => deleteBook(page.id)}
           onDeleted={() => setPage({ kind: "library" })}
           onEdit={() => setPage({ kind: "editor", id: page.id, returnToBoard: true })}
-        />;
+        /></Suspense>;
       case "editor":
         return <BookFormPage
           key={page.id ?? "new"}
@@ -165,11 +181,12 @@ function App({ library, books, bookImport, authors, notes, reviews, tags, covers
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
       <div className="mx-auto max-w-7xl sm:grid sm:min-h-screen sm:grid-cols-[11rem_minmax(0,1fr)]">
-        <aside className="border-b border-slate-200 p-4 sm:border-r sm:border-b-0 dark:border-slate-800">
+        <aside className="border-b border-slate-200 bg-white px-3 py-4 sm:border-r sm:border-b-0 sm:px-4 sm:py-7 dark:border-slate-800 dark:bg-slate-900">
           <h1 className="mb-4 px-3 text-xl font-semibold tracking-tight text-indigo-800 dark:text-indigo-200">Bookorner</h1>
-          <AppNavigation active={active} onNavigate={navigate} statsEnabled={statsEnabled} disabled={restoring} />
+          <AppNavigation active={active} onNavigate={navigate} statsEnabled={statsEnabled} disabled={restoring}
+            newBookShortcut={canOpenNewBook} />
         </aside>
-        <main className="min-w-0 px-5 py-8 sm:px-8">{renderPage()}</main>
+        <main className="min-w-0 px-4 py-6 sm:px-7 sm:py-8 lg:px-10">{renderPage()}</main>
       </div>
     </div>
   );

@@ -15,6 +15,7 @@ import { readingStatuses } from "../../domain/value-objects/ReadingStatus";
 import { formatLabels, sourceTypeLabels } from "../components/BookPresentation";
 import { BookImportFields, ImportedAuthors, readImportFields } from "../components/BookImportFields";
 import { BookImportPaste } from "../components/BookImportPaste";
+import { isCommandKey } from "../keyboard";
 import { CoverPicker, type CoverDraft } from "../components/CoverPicker";
 
 interface PageProps {
@@ -52,10 +53,10 @@ export function BookFormPage({ service, covers, bookId, onClose, importService, 
         <h2 id="edit-heading" className="text-3xl font-semibold">Edit book</h2>
         {loadError ? (
           <>
-            <p role="alert" className="mt-4">{loadError}</p>
+            <p role="alert" className="page-state mt-4">{loadError}</p>
             <button type="button" onClick={onClose} className="mt-4 underline">Back to Library</button>
           </>
-        ) : <p role="status" className="mt-4">Loading book…</p>}
+        ) : <p role="status" className="page-state mt-4">Loading book…</p>}
       </section>
     );
   }
@@ -175,9 +176,11 @@ function BookEditor({
     readonly input: BookInput;
     readonly details: ImportedBookDetails;
   }>();
+  const form = useRef<HTMLFormElement>(null);
   const duplicateHeading = useRef<HTMLHeadingElement>(null);
   const authors = bookAuthorField(initial?.authorNames);
   const confidence = importConfidenceFields(draft?.confidenceNotes ?? "");
+  useEffect(() => { form.current?.querySelector<HTMLInputElement>('input[name="title"]')?.focus(); }, []);
   useEffect(() => { if (duplicates) duplicateHeading.current?.focus(); }, [duplicates]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -268,7 +271,11 @@ function BookEditor({
           <p className="mt-1 wrap-break-word whitespace-pre-wrap text-sm">{draft.confidenceNotes}</p>
         </aside>
       )}
-      <form className="mt-5 space-y-4" onSubmit={save}>
+      <form ref={form} className="mt-5 space-y-4" onSubmit={save} onKeyDown={(event) => {
+        if (!isCommandKey(event.nativeEvent, "s")) return;
+        event.preventDefault();
+        if (!saving && !picking && !duplicates) event.currentTarget.requestSubmit();
+      }}>
         <fieldset disabled={saving || picking || !!duplicates} className="space-y-4">
           <Group title="Identity">
             <Field label={label("Title (required)", "title")} name="title" value={initial?.title} required />
@@ -327,7 +334,7 @@ function BookEditor({
 
         {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
         <div className="flex gap-3">
-          <button type="submit" disabled={saving || picking || !!duplicates} className={`${button} bg-indigo-700 text-white enabled:hover:bg-indigo-800`}>
+          <button type="submit" aria-keyshortcuts="Meta+S" disabled={saving || picking || !!duplicates} className={`${button} bg-indigo-700 text-white enabled:hover:bg-indigo-800`}>
             {saving ? "Saving…" : draft ? "Save imported book" : "Save book"}
           </button>
           <button type="button" disabled={saving || picking || !!duplicates} onClick={onClose} className={`${button} border border-slate-300 dark:border-slate-700`}>
