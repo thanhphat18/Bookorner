@@ -1,3 +1,7 @@
+import { MaintenanceService } from "../application/services/MaintenanceService";
+import { StatsService } from "../application/services/StatsService";
+import { TauriLibraryMaintenance } from "./files/TauriLibraryMaintenance";
+import { SqliteReadingStatsRepository } from "./sqlite/SqliteReadingStatsRepository";
 import { invoke } from "@tauri-apps/api/core";
 import TauriDatabase from "@tauri-apps/plugin-sql";
 import { BookImportAdapter } from "../application/adapters/BookImportAdapter";
@@ -74,4 +78,12 @@ export function createTagService(): TagService {
   return new TagService(new SqliteTagRepository(createDatabase(), (bookId, name, kind) =>
     invoke("attach_book_tag", { bookId, name, kind }),
   ));
+}
+
+export function createMaintenanceService(): MaintenanceService {
+  return new MaintenanceService(new TauriLibraryMaintenance(), new TauriCoverStorage());
+}
+
+export function createStatsService(): StatsService {
+  return new StatsService(new SqliteReadingStatsRepository(createDatabase()));
 }

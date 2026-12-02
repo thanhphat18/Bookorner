@@ -17,6 +17,9 @@ import { BookBoardPage } from "./ui/pages/BookBoardPage";
 import { BookFormPage } from "./ui/pages/BookFormPage";
 import { LibraryPage, type LibraryView } from "./ui/pages/LibraryPage";
 import { SettingsPage } from "./ui/pages/SettingsPage";
+import { StatsPage } from "./ui/pages/StatsPage";
+import type { MaintenanceService } from "./application/services/MaintenanceService";
+import type { StatsService } from "./application/services/StatsService";
 import "./App.css";
 
 interface AppProps {
@@ -29,22 +32,27 @@ interface AppProps {
   readonly notes: NoteService;
   readonly reviews: ReviewService;
   readonly tags: TagService;
+  readonly maintenance: MaintenanceService;
+  readonly stats: StatsService;
 }
 
 type BookPage =
-  | { readonly kind: "library" | "authors" | "settings" }
+  | { readonly kind: "library" | "authors" | "settings" | "stats" }
   | { readonly kind: "board" | "author"; readonly id: number }
   | { readonly kind: "editor"; readonly id: number | null; readonly returnToBoard: boolean };
 
 const connectionsPreference = "bookorner.related-books.enabled";
 
 const importPreference = "bookorner.ai-import.enabled";
+const statsPreference = "bookorner.reading-stats.enabled";
 
-function App({ library, books, bookImport, authors, notes, reviews, tags, covers, connections }: AppProps) {
+function App({ library, books, bookImport, authors, notes, reviews, tags, covers, connections, maintenance, stats }: AppProps) {
   const [connectionsEnabled, setConnectionsEnabled] = useState(() =>
     window.localStorage.getItem(connectionsPreference) === "true",
   );
   const [importEnabled, setImportEnabled] = useState(() => window.localStorage.getItem(importPreference) === "true");
+  const [statsEnabled, setStatsEnabled] = useState(() => window.localStorage.getItem(statsPreference) === "true");
+  const [restoring, setRestoring] = useState(false);
   const [page, setPage] = useState<BookPage>({ kind: "library" });
   const [view, setView] = useState<LibraryView>("grid");
   const [search, setSearch] = useState("");
@@ -63,6 +71,11 @@ function App({ library, books, bookImport, authors, notes, reviews, tags, covers
   function changeImportPreference(enabled: boolean) {
     window.localStorage.setItem(importPreference, String(enabled));
     setImportEnabled(enabled);
+  }
+
+  function changeStatsPreference(enabled: boolean) {
+    window.localStorage.setItem(statsPreference, String(enabled));
+    setStatsEnabled(enabled);
   }
 
   function navigate(destination: NavigationDestination) {
@@ -94,8 +107,11 @@ function App({ library, books, bookImport, authors, notes, reviews, tags, covers
           onOpenBook={(id) => setPage({ kind: "board", id })}
         />;
       case "settings":
-        return <SettingsPage covers={covers} connectionsEnabled={connectionsEnabled}
-          onConnectionsChange={changeConnectionsPreference} importEnabled={importEnabled} onImportChange={changeImportPreference} />;
+        return <SettingsPage maintenance={maintenance} connectionsEnabled={connectionsEnabled}
+          onConnectionsChange={changeConnectionsPreference} importEnabled={importEnabled} onImportChange={changeImportPreference}
+          statsEnabled={statsEnabled} onStatsChange={changeStatsPreference} onRestoring={setRestoring} />;
+      case "stats":
+        return <StatsPage service={stats} />;
       case "board":
         return <BookBoardPage
           key={page.id}
@@ -151,7 +167,7 @@ function App({ library, books, bookImport, authors, notes, reviews, tags, covers
       <div className="mx-auto max-w-7xl sm:grid sm:min-h-screen sm:grid-cols-[11rem_minmax(0,1fr)]">
         <aside className="border-b border-slate-200 p-4 sm:border-r sm:border-b-0 dark:border-slate-800">
           <h1 className="mb-4 px-3 text-xl font-semibold tracking-tight text-indigo-800 dark:text-indigo-200">Bookorner</h1>
-          <AppNavigation active={active} onNavigate={navigate} />
+          <AppNavigation active={active} onNavigate={navigate} statsEnabled={statsEnabled} disabled={restoring} />
         </aside>
         <main className="min-w-0 px-5 py-8 sm:px-8">{renderPage()}</main>
       </div>
