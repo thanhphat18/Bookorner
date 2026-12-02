@@ -7,7 +7,8 @@ import prompt from "../../../BOOK_RESEARCH_PROMPT.md?raw";
 const adapter = new BookImportAdapter();
 
 test("adapts the research prompt sample and strips JSON or Markdown tilde fences", () => {
-  const sample = prompt.slice(prompt.indexOf("\n{") + 1, prompt.lastIndexOf("\n```"));
+  const sample = prompt.match(/```json\r?\n([\s\S]*?)\r?\n```/)?.[1];
+  if (sample === undefined) throw new Error("The research prompt must include a JSON example.");
   const draft = adapter.parse("\uFEFF " + "```JSON\r\n" + sample + "\r\n```  ");
   expect(draft.book).toMatchObject({
     title: "Example Title", subtitle: null, authorNames: ["Jane Doe"], publisher: null, publishedYear: 2015,
@@ -16,10 +17,13 @@ test("adapts the research prompt sample and strips JSON or Markdown tilde fences
   expect(draft.authors).toEqual([
     { name: "Jane Doe", bio: null, bornYear: 1960, diedYear: null, nationality: "British" },
   ]);
-  expect(draft.tags).toEqual(["society", "Idea one", "Memory"]);
-  expect(draft.ideaNote).toContain("### Key ideas\n- Idea one");
-  expect(draft.ideaNote).toContain("### Themes\n- Memory");
-  expect(draft.related[0]).toMatchObject({ title: "Another Book", relation: "similar topic" });
+  expect(draft.genres).toEqual(["History"]);
+  expect(draft.tags).toEqual(["Social Class", "Social institutions shape access to education.", "Power"]);
+  expect(draft.ideaNote).toContain("### Key ideas\n- Social institutions shape access to education.");
+  expect(draft.ideaNote).toContain("### Themes\n- Power");
+  expect(draft.related[0]).toMatchObject({
+    title: "Another Book", relation: "Examines how education affects social mobility.",
+  });
   expect(importConfidenceFields(draft.confidenceNotes)).toEqual(new Set(["publisher", "pageCount"]));
   expect(adapter.parse(`~~~json\n${sample}\n~~~`)).toEqual(draft);
 });
