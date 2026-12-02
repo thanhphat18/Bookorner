@@ -67,7 +67,10 @@ fn restores_wal_database_and_covers_on_fresh_start_and_keeps_only_five_routine_z
                 "INSERT INTO books(id, title, cover_path) VALUES (1, 'Original', 'managed/cover.jpg');
                  INSERT INTO notes(book_id, content) VALUES (1, 'original note');
                  INSERT INTO authors(id, name) VALUES (1, 'Ada');
-                 INSERT INTO book_authors VALUES (1, 1);"
+                 INSERT INTO book_authors VALUES (1, 1);
+                 INSERT INTO reading_positions VALUES (1, 84, '2026-12-02T17:00:00Z');
+                 INSERT INTO reading_sessions VALUES ('session', 1, '2026-12-02T17:00:00Z', '2026-12-02T17:25:00Z', 1500, 70, 84);
+                 INSERT INTO reading_session_days VALUES ('session', '2026-12-03', 1500);"
             ).execute(&pool).await.unwrap();
             assert!(root.join("bookorner.db-wal").metadata().unwrap().len() > 0);
             let migration = root.join("backups/bookorner-before-003-123456-A12345.db");
@@ -92,6 +95,10 @@ fn restores_wal_database_and_covers_on_fresh_start_and_keeps_only_five_routine_z
             assert_eq!(fs::read(&migration).unwrap(), b"migration safety");
 
             sqlx::query("UPDATE books SET title = 'Changed' WHERE id = 1")
+                .execute(&pool)
+                .await
+                .unwrap();
+            sqlx::raw_sql("DELETE FROM reading_sessions; DELETE FROM reading_positions;")
                 .execute(&pool)
                 .await
                 .unwrap();
@@ -135,6 +142,16 @@ fn restores_wal_database_and_covers_on_fresh_start_and_keeps_only_five_routine_z
     async_runtime::block_on(async {
         let pool = database_pool(&app.state::<DbInstances>()).await.unwrap();
         assert_eq!(title(&pool).await, "Original");
+        let restored_activity: (i64, i64, String, i64) = sqlx::query_as(
+            "SELECT current_page, end_page, activity_date, reading_session_days.focus_seconds
+             FROM reading_positions
+             JOIN reading_sessions USING (book_id)
+             JOIN reading_session_days ON session_id = reading_sessions.id",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(restored_activity, (84, 84, "2026-12-03".into(), 1500));
         assert_eq!(fs::read(&cover).unwrap(), b"original cover");
         assert_eq!(fs::read(&thumbnail).unwrap(), b"original cover");
         assert!(!root.join("covers/new.jpg").exists());
@@ -378,5 +395,83 @@ fn exports_full_relational_json_and_escaped_csv_from_disposable_data() {
             .await
             .unwrap();
         assert_eq!(mode, "wal");
+    });
+}
+
+#[test]
+fn restores_verified_version_two_backup_and_upgrades_it_on_restart() {
+    let previous = tempfile::tempdir().unwrap();
+    let current = tempfile::tempdir().unwrap();
+    let root = current.path();
+    let app = start(root);
+
+    async_runtime::block_on(async {
+        let pool = SqlitePool::connect_with(
+            SqliteConnectOptions::new()
+                .filename(previous.path().join(DATABASE))
+                .create_if_missing(true),
+        )
+        .await
+        .unwrap();
+        let mut migrator = crate::sqlite::app_migrator();
+        migrator.migrations.to_mut().truncate(2);
+        migrator.run(&pool).await.unwrap();
+        sqlx::raw_sql(
+            "INSERT INTO books(id, title) VALUES (1, 'From version two'), (2, 'Another book');
+             INSERT INTO notes(book_id, kind, content, page) VALUES (1, 'quote', 'Old quote', 84);
+             INSERT INTO book_links VALUES (1, 2, 'sequel');",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let backup = create_backup(&pool, previous.path(), true).await.unwrap();
+        sqlx::query("CREATE TABLE altered(id INTEGER)")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let changed = create_backup(&pool, previous.path(), true).await.unwrap();
+        pool.close().await;
+
+        let mut pool = database_pool(&app.state::<DbInstances>()).await.unwrap();
+        sqlx::query("INSERT INTO books(id, title) VALUES (1, 'Current book')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert!(
+            restore::restore(&mut pool, root, Path::new(&changed.path))
+                .await
+                .unwrap_err()
+                .to_string()
+                .contains("incompatible")
+        );
+        assert_eq!(title(&pool).await, "Current book");
+        restore::restore(&mut pool, root, Path::new(&backup.path))
+            .await
+            .unwrap();
+    });
+
+    super::release_library_lock(app.handle());
+    drop(app);
+    let app = start(root);
+    async_runtime::block_on(async {
+        let pool = database_pool(&app.state::<DbInstances>()).await.unwrap();
+        assert_eq!(title(&pool).await, "From version two");
+        let survived: (String, String, i64, i64) = sqlx::query_as(
+            "SELECT content, relation, (SELECT MAX(version) FROM _sqlx_migrations),
+                (SELECT count(*) FROM reading_positions) FROM notes JOIN book_links USING (book_id)"
+        ).fetch_one(&pool).await.unwrap();
+        assert_eq!(survived, ("Old quote".into(), "sequel".into(), 3, 0));
+        assert_eq!(
+            backups(root)
+                .iter()
+                .filter(|path| path
+                    .file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .starts_with("bookorner-before-003-"))
+                .count(),
+            1
+        );
+        pool.close().await;
     });
 }

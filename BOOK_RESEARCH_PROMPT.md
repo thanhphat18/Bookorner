@@ -50,8 +50,6 @@ If only the title is provided, identify the book when possible. Ask for clarific
 
 **Notable quotes:** Include only independently verifiable quotations under 25 words each. Represent each quotation as a plain string. If none qualify, return an empty array.
 
-**Related books:** Suggest up to five genuinely relevant books and explain their relationship briefly.
-
 ## 4. Bookorner Classification System (BCS v1.0)
 
 Genres describe what kind of book it is. Tags describe its themes, topics, atmosphere, literary characteristics and tropes.
@@ -146,7 +144,7 @@ Once the book has been identified, return exactly one valid JSON object.
 
 Do not include Markdown fences, citations outside the JSON, introductory commentary, additional fields or trailing commas.
 
-Set schema_version to 1 and preserve the exact field names and types. Use a non-empty title, a non-empty name for each author and a non-empty title for each related book. Use JSON numbers for years, page count and series number. Use null for unknown scalar values and empty arrays for unavailable lists. Set language to the verified language of the book or requested edition.
+Set schema_version to 1 and preserve the exact field names and types. Use a non-empty title, a non-empty name for each author. Use JSON numbers for years, page count and series number. Use null for unknown scalar values and empty arrays for unavailable lists. Set language to the verified language of the book or requested edition.
 
 Follow the example structure below. Replace the illustrative values with the researched book's data.
 
@@ -188,13 +186,6 @@ Follow the example structure below. Replace the illustrative values with the res
     "Power"
   ],
   "notable_quotes": [],
-  "related_books": [
-    {
-      "title": "Another Book",
-      "author": "John Roe",
-      "relation": "Examines how education affects social mobility."
-    }
-  ],
   "confidence_notes": "Verify page_count and publisher."
 }
 ```

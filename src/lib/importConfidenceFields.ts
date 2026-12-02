@@ -20,7 +20,6 @@ const aliases = {
   context: ["context"],
   ideas: ["key ideas", "key idea", "theme", "themes", "starter note"],
   quotes: ["notable quotes", "quotes", "quotation", "quotations"],
-  related: ["related books", "related book"],
 } as const;
 
 export type ImportConfidenceField = keyof typeof aliases;

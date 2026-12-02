@@ -3,6 +3,7 @@ pub(crate) mod book_write;
 pub(crate) mod cover_write;
 mod import_write;
 pub(crate) mod maintenance;
+pub(crate) mod reading_write;
 pub(crate) mod tag_write;
 
 use std::{error::Error, io};
@@ -27,8 +28,8 @@ async fn database_pool(instances: &DbInstances) -> Result<SqlitePool, String> {
     Ok(pool.clone())
 }
 
-pub(crate) fn register<R: Runtime>(builder: Builder<R>) -> Builder<R> {
-    let migrations = Migrator::with_migrations(vec![
+fn app_migrator() -> Migrator {
+    Migrator::with_migrations(vec![
         Migration::new(
             1,
             "initial_schema".into(),
@@ -47,9 +48,20 @@ pub(crate) fn register<R: Runtime>(builder: Builder<R>) -> Builder<R> {
             )),
             false,
         ),
-    ]);
+        Migration::new(
+            3,
+            "reading_mode".into(),
+            MigrationType::ReversibleUp,
+            SqlStr::from_static(include_str!(
+                "../../src/infrastructure/sqlite/migrations/003_reading_mode.sql"
+            )),
+            false,
+        ),
+    ])
+}
 
-    register_with_migrator(builder, migrations)
+pub(crate) fn register<R: Runtime>(builder: Builder<R>) -> Builder<R> {
+    register_with_migrator(builder, app_migrator())
 }
 
 fn register_with_migrator<R: Runtime>(builder: Builder<R>, migrations: Migrator) -> Builder<R> {

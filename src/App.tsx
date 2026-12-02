@@ -3,10 +3,11 @@ import type { BookFilters } from "./domain/specifications/BookSpecification";
 import { defaultLibrarySort } from "./ui/components/LibraryControls";
 import type { AuthorService } from "./application/services/AuthorService";
 import type { CoverService } from "./application/services/CoverService";
-import type { BookConnectionService } from "./application/services/BookConnectionService";
 import type { BookImportService } from "./application/services/BookImportService";
 import type { BookService } from "./application/services/BookService";
 import type { LibraryService } from "./application/services/LibraryService";
+import type { ReadingService } from "./application/services/ReadingService";
+import { capturePreferenceKey, loadCapturePreferences, loadPomodoroPreferences, pomodoroPreferenceKey, type CaptureKind, type PomodoroPreferences } from "./lib/readingPreferences";
 import type { NoteService } from "./application/services/NoteService";
 import type { ReviewService } from "./application/services/ReviewService";
 import type { TagService } from "./application/services/TagService";
@@ -22,6 +23,7 @@ import type { StatsService } from "./application/services/StatsService";
 import { isCommandKey } from "./ui/keyboard";
 import "./App.css";
 
+const ReadingModePage = lazy(() => import("./ui/pages/ReadingModePage"));
 const BookBoardPage = lazy(() => import("./ui/pages/BookBoardPage"));
 
 interface AppProps {
@@ -29,9 +31,9 @@ interface AppProps {
   readonly library: LibraryService;
   readonly books: BookService;
   readonly bookImport: BookImportService;
-  readonly connections: BookConnectionService;
   readonly covers: CoverService;
   readonly notes: NoteService;
+  readonly reading: ReadingService;
   readonly reviews: ReviewService;
   readonly tags: TagService;
   readonly maintenance: MaintenanceService;
@@ -41,19 +43,18 @@ interface AppProps {
 type BookPage =
   | { readonly kind: "library" | "authors" | "settings" | "stats" }
   | { readonly kind: "board" | "author"; readonly id: number }
-  | { readonly kind: "editor"; readonly id: number | null; readonly returnToBoard: boolean };
+  | { readonly kind: "reading"; readonly id: number; readonly fromLibrary: boolean }
+  | { readonly kind: "editor"; readonly id: number | null; readonly returnTo?: "board" | "reading"; readonly fromLibrary?: boolean };
 
-const connectionsPreference = "bookorner.related-books.enabled";
 
 const importPreference = "bookorner.ai-import.enabled";
 const statsPreference = "bookorner.reading-stats.enabled";
 
-function App({ library, books, bookImport, authors, notes, reviews, tags, covers, connections, maintenance, stats }: AppProps) {
-  const [connectionsEnabled, setConnectionsEnabled] = useState(() =>
-    window.localStorage.getItem(connectionsPreference) === "true",
-  );
+function App({ library, books, bookImport, authors, notes, reading, reviews, tags, covers, maintenance, stats }: AppProps) {
   const [importEnabled, setImportEnabled] = useState(() => window.localStorage.getItem(importPreference) === "true");
   const [statsEnabled, setStatsEnabled] = useState(() => window.localStorage.getItem(statsPreference) === "true");
+  const [durations, setDurations] = useState(() => loadPomodoroPreferences(window.localStorage));
+  const [shortcuts, setShortcuts] = useState(() => loadCapturePreferences(window.localStorage));
   const [restoring, setRestoring] = useState(false);
   const [page, setPage] = useState<BookPage>({ kind: "library" });
   const [view, setView] = useState<LibraryView>("grid");
@@ -69,7 +70,7 @@ function App({ library, books, bookImport, authors, notes, reviews, tags, covers
     function openNewBook(event: KeyboardEvent) {
       if (!isCommandKey(event, "n")) return;
       event.preventDefault();
-      setPage({ kind: "editor", id: null, returnToBoard: false });
+      setPage({ kind: "editor", id: null });
     }
     window.addEventListener("keydown", openNewBook);
     return () => window.removeEventListener("keydown", openNewBook);
@@ -77,11 +78,17 @@ function App({ library, books, bookImport, authors, notes, reviews, tags, covers
 
   const active = page.kind === "editor"
     ? (page.id === null ? "add" : "library")
-    : page.kind === "board" ? "library" : page.kind === "author" ? "authors" : page.kind;
+    : page.kind === "board" || page.kind === "reading" ? "library" : page.kind === "author" ? "authors" : page.kind;
 
-  function changeConnectionsPreference(enabled: boolean) {
-    window.localStorage.setItem(connectionsPreference, String(enabled));
-    setConnectionsEnabled(enabled);
+  function changeDurations(preferences: PomodoroPreferences) {
+    window.localStorage.setItem(pomodoroPreferenceKey("focus"), String(preferences.focus));
+    window.localStorage.setItem(pomodoroPreferenceKey("break"), String(preferences.break));
+    setDurations(preferences);
+  }
+
+  function changeCapturePreference(kind: CaptureKind, enabled: boolean) {
+    window.localStorage.setItem(capturePreferenceKey(kind), String(enabled));
+    setShortcuts((previous) => ({ ...previous, [kind]: enabled }));
   }
 
   function changeImportPreference(enabled: boolean) {
@@ -98,14 +105,13 @@ function App({ library, books, bookImport, authors, notes, reviews, tags, covers
     if (destination === page.kind ||
         (destination === "add" && page.kind === "editor" && page.id === null)) return;
     setPage(destination === "add"
-      ? { kind: "editor", id: null, returnToBoard: false }
+      ? { kind: "editor", id: null }
       : { kind: destination });
   }
 
   async function deleteBook(id: number) {
     const { identity } = await books.get(id);
     await books.delete(id);
-    connections.bookDeleted();
     if (identity) reviews.discard(identity);
   }
 
@@ -123,24 +129,31 @@ function App({ library, books, bookImport, authors, notes, reviews, tags, covers
           onOpenBook={(id) => setPage({ kind: "board", id })}
         />;
       case "settings":
-        return <SettingsPage maintenance={maintenance} connectionsEnabled={connectionsEnabled}
-          onConnectionsChange={changeConnectionsPreference} importEnabled={importEnabled} onImportChange={changeImportPreference}
-          statsEnabled={statsEnabled} onStatsChange={changeStatsPreference} onRestoring={setRestoring} />;
+        return <SettingsPage maintenance={maintenance} importEnabled={importEnabled} onImportChange={changeImportPreference}
+          statsEnabled={statsEnabled} onStatsChange={changeStatsPreference} onRestoring={setRestoring}
+          shortcuts={shortcuts} onCaptureChange={changeCapturePreference} durations={durations} onDurationsChange={changeDurations} />;
       case "stats":
         return <StatsPage service={stats} />;
+      case "reading":
+        return <Suspense fallback={<p role="status" className="page-state">Opening Reading Mode…</p>}><ReadingModePage
+          key={page.id} bookId={page.id} books={books} reading={reading} notes={notes} shortcuts={shortcuts}
+          fromLibrary={page.fromLibrary} durations={durations}
+          onOpenBook={(id) => setPage({ kind: "reading", id, fromLibrary: true })}
+          onBack={() => setPage(page.fromLibrary ? { kind: "library" } : { kind: "board", id: page.id })}
+          onEdit={() => setPage({ kind: "editor", id: page.id, returnTo: "reading", fromLibrary: page.fromLibrary })}
+        /></Suspense>;
       case "board":
         return <Suspense fallback={<p role="status" className="page-state">Opening book…</p>}><BookBoardPage
           key={page.id}
           service={books}
           covers={covers}
           notes={notes} reviews={reviews} tags={tags}
-          connections={connectionsEnabled ? connections : undefined}
-          onOpenBook={(id) => setPage({ kind: "board", id })}
           bookId={page.id}
+          onRead={() => setPage({ kind: "reading", id: page.id, fromLibrary: false })}
           onBack={() => setPage({ kind: "library" })}
           onDelete={() => deleteBook(page.id)}
           onDeleted={() => setPage({ kind: "library" })}
-          onEdit={() => setPage({ kind: "editor", id: page.id, returnToBoard: true })}
+          onEdit={() => setPage({ kind: "editor", id: page.id, returnTo: "board" })}
         /></Suspense>;
       case "editor":
         return <BookFormPage
@@ -152,7 +165,10 @@ function App({ library, books, bookImport, authors, notes, reviews, tags, covers
           onOpenExisting={(id) => setPage({ kind: "board", id })}
           onClose={() => setPage((current) => {
             if (current !== page) return current;
-            return page.returnToBoard && page.id !== null
+            if (page.id !== null && page.returnTo === "reading") {
+              return { kind: "reading", id: page.id, fromLibrary: page.fromLibrary ?? false };
+            }
+            return page.id !== null && page.returnTo === "board"
               ? { kind: "board", id: page.id }
               : { kind: "library" };
           })}
@@ -160,7 +176,7 @@ function App({ library, books, bookImport, authors, notes, reviews, tags, covers
       case "library":
         return <LibraryPage
           service={library}
-          connections={connectionsEnabled ? connections : undefined}
+          reading={reading}
           covers={covers}
           view={view}
           search={search}
@@ -170,10 +186,10 @@ function App({ library, books, bookImport, authors, notes, reviews, tags, covers
           sort={sort}
           onSort={setSort}
           onViewChange={setView}
-          onAdd={() => setPage({ kind: "editor", id: null, returnToBoard: false })}
+          onAdd={() => setPage({ kind: "editor", id: null })}
           onOpen={(id) => setPage({ kind: "board", id })}
-          onDelete={deleteBook}
-          onEdit={(id) => setPage({ kind: "editor", id, returnToBoard: false })}
+          onRead={(id) => setPage({ kind: "reading", id, fromLibrary: true })}
+          onEdit={(id) => setPage({ kind: "editor", id })}
         />;
     }
   }

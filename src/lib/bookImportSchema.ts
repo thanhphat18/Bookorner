@@ -34,7 +34,8 @@ export const bookImportSchema = z.strictObject({
   key_ideas: list(requiredText),
   themes: list(requiredText),
   notable_quotes: list(requiredText),
-  related_books: list(z.strictObject({ title: requiredText, author: unknownText, relation: unknownText })),
+  // Older research JSON may include this field. Its contents are unused.
+  related_books: z.unknown().optional(),
   confidence_notes: unknownText,
 });
 

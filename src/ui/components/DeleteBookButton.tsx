@@ -58,7 +58,7 @@ export function DeleteBookButton({ title, onDelete, onDeleted }: DeleteBookButto
       >
         <h3 id={headingId} className="text-xl font-semibold">Permanently delete this book?</h3>
         <p id={descriptionId} className="mt-3 wrap-break-word text-sm">
-          Deleting <strong>{title}</strong> also removes its notes, review, and links.
+          Deleting <strong>{title}</strong> also removes its notes, review, and saved reading history.
         </p>
         {error && <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-300">{error}</p>}
         <div className="mt-5 flex flex-wrap justify-end gap-3">

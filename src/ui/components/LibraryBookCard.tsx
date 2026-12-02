@@ -3,7 +3,6 @@ import type { LibraryBook } from "../../application/ports/LibraryRepository";
 import type { CoverService } from "../../application/services/CoverService";
 import { BookCover } from "./BookCover";
 import { BookMetadata } from "./BookPresentation";
-import { DeleteBookButton } from "./DeleteBookButton";
 import { SearchSnippet } from "./SearchSnippet";
 
 interface LibraryBookCardProps {
@@ -11,14 +10,12 @@ interface LibraryBookCardProps {
   readonly covers: CoverService;
   readonly onOpen: () => void;
   readonly onEdit: () => void;
-  readonly onDelete: () => Promise<void>;
-  readonly onDeleted: () => void;
   readonly compact: boolean;
 }
 
 const action = "rounded-lg px-3 py-2 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600";
 
-export function LibraryBookCard({ book, covers, compact, onOpen, onEdit, onDelete, onDeleted }: LibraryBookCardProps) {
+export function LibraryBookCard({ book, covers, compact, onOpen, onEdit }: LibraryBookCardProps) {
   return (
     <li className={compact ? "flex items-start gap-4 p-3 sm:px-4" : "rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900"}>
       <button type="button" onClick={onOpen} aria-label={`Open Book Board for ${book.title} from cover`}
@@ -39,7 +36,6 @@ export function LibraryBookCard({ book, covers, compact, onOpen, onEdit, onDelet
             className={`${action} bg-indigo-700 text-white hover:bg-indigo-800`}>View Book</button>
           <button type="button" onClick={onEdit} aria-label={`Edit ${book.title}`}
             className={`${action} text-indigo-800 underline dark:text-indigo-200`}>Edit</button>
-          <DeleteBookButton title={book.title} onDelete={onDelete} onDeleted={onDeleted} />
         </div>
       </div>
     </li>

@@ -18,6 +18,8 @@ fn register_app<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder
             greet,
             sqlite::author_write::merge_authors,
             sqlite::book_write::save_book,
+            sqlite::reading_write::save_reading_position,
+            sqlite::reading_write::save_reading_session,
             sqlite::tag_write::attach_book_tag,
             covers::pick_cover,
             sqlite::cover_write::cleanup_covers,

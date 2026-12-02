@@ -10,7 +10,6 @@ export interface BookImportDraft {
   readonly tags: readonly string[];
   readonly ideaNote: string;
   readonly quotes: readonly string[];
-  readonly related: readonly { readonly title: string; readonly author?: string | null; readonly relation?: string | null }[];
   readonly confidenceNotes: string;
 }
 
@@ -58,7 +57,6 @@ export class BookImportAdapter {
       tags: [...new Set([...(data.tags ?? []), ...ideas, ...themes])],
       ideaNote: noteSections.filter(Boolean).join("\n\n"),
       quotes: data.notable_quotes ?? [],
-      related: data.related_books ?? [],
       confidenceNotes: data.confidence_notes ?? "",
     };
   }

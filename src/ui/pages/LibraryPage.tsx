@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import type { BookConnectionService } from "../../application/services/BookConnectionService";
+import type { ReadingService } from "../../application/services/ReadingService";
+import { ReadingProgressShelf } from "../components/ReadingProgressShelf";
 import type { CoverService } from "../../application/services/CoverService";
 import type { LibraryBook, LibraryFacetOptions } from "../../application/ports/LibraryRepository";
 import type { LibraryService } from "../../application/services/LibraryService";
@@ -9,13 +10,12 @@ import { isCommandKey } from "../keyboard";
 import { LibraryControls } from "../components/LibraryControls";
 import { LibraryBookCard } from "../components/LibraryBookCard";
 
-import { ReadNextShelf } from "../components/ReadNextShelf";
 
 export type LibraryView = "grid" | "list";
 
 interface LibraryPageProps {
   readonly covers: CoverService;
-  readonly connections: BookConnectionService | undefined;
+  readonly reading: ReadingService;
   readonly service: LibraryService;
   readonly view: LibraryView;
   readonly search: string;
@@ -26,15 +26,15 @@ interface LibraryPageProps {
   readonly onSort: (sort: LibrarySort) => void;
   readonly onViewChange: (view: LibraryView) => void;
   readonly onOpen: (id: number) => void;
+  readonly onRead: (id: number) => void;
   readonly onEdit: (id: number) => void;
-  readonly onDelete: (id: number) => Promise<void>;
   readonly onAdd: () => void;
 }
 
 const addButton = "rounded-lg bg-indigo-700 px-4 py-2 font-semibold text-white hover:bg-indigo-800";
 
 export function LibraryPage({
-  service, covers, connections, view, onViewChange, onAdd, onOpen, onEdit, onDelete, search, onSearch, filters, onFilters, sort, onSort,
+  service, covers, reading, view, onViewChange, onAdd, onOpen, onRead, onEdit, search, onSearch, filters, onFilters, sort, onSort,
 }: LibraryPageProps) {
   const [books, setBooks] = useState<readonly LibraryBook[] | null>(null);
   const [error, setError] = useState(false);
@@ -42,17 +42,8 @@ export function LibraryPage({
   const [facets, setFacets] = useState<LibraryFacetOptions>({ genre: [], tag: [], year: [] });
   const [revision, setRevision] = useState(0);
   const [debouncedSearch, setDebouncedSearch] = useState(search);
-  const [announcement, setAnnouncement] = useState("");
-  const heading = useRef<HTMLHeadingElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const narrowed = debouncedSearch.trim() !== "" || Object.values(filters).some((value) => value !== undefined);
-
-  function removeDeletedBook(book: LibraryBook) {
-    setBooks((current) => current?.filter(({ id }) => id !== book.id) ?? null);
-    setRevision((current) => current + 1);
-    setAnnouncement(`Deleted ${book.title}.`);
-    heading.current?.focus();
-  }
 
   useEffect(() => {
     function focusSearch(event: KeyboardEvent) {
@@ -93,7 +84,7 @@ export function LibraryPage({
     <section aria-labelledby="library-heading">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h2 id="library-heading" ref={heading} tabIndex={-1} className="text-3xl font-semibold tracking-tight">Library</h2>
+          <h2 id="library-heading" className="text-3xl font-semibold tracking-tight">Library</h2>
           {books !== null && (
             <p aria-live="polite" className="mt-1 text-sm text-slate-600 dark:text-slate-300">
               {books.length} {books.length === 1 ? "book" : "books"}
@@ -120,6 +111,9 @@ export function LibraryPage({
         )}
       </div>
 
+      <ReadingProgressShelf reading={reading} covers={covers} onRead={onRead} onEdit={onEdit}
+        onPick={() => searchInput.current?.focus()} />
+
       <LibraryControls searchInput={searchInput} search={search} onSearch={onSearch} filters={filters}
         onFilters={onFilters} facets={facets} sort={sort} onSort={onSort} />
       {facetError && <div className="page-state mt-3">
@@ -127,9 +121,7 @@ export function LibraryPage({
         <button type="button" className="state-action" onClick={() => setRevision((current) => current + 1)}>Retry filters</button>
       </div>}
 
-      {connections && <ReadNextShelf service={connections} onOpen={onOpen} />}
 
-      <p role="status" className="sr-only">{announcement}</p>
       {error && <div className="page-state mt-6">
         <p role="alert">Could not load your books.</p>
         <button type="button" className="state-action" onClick={() => setRevision((current) => current + 1)}>Retry loading books</button>
@@ -165,8 +157,6 @@ export function LibraryPage({
               compact={view === "list"}
               onOpen={() => onOpen(book.id)}
               onEdit={() => onEdit(book.id)}
-              onDelete={() => onDelete(book.id)}
-              onDeleted={() => removeDeletedBook(book)}
             />
           ))}
         </ul>

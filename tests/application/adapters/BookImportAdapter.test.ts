@@ -21,9 +21,6 @@ test("adapts the research prompt sample and strips JSON or Markdown tilde fences
   expect(draft.tags).toEqual(["Social Class", "Social institutions shape access to education.", "Power"]);
   expect(draft.ideaNote).toContain("### Key ideas\n- Social institutions shape access to education.");
   expect(draft.ideaNote).toContain("### Themes\n- Power");
-  expect(draft.related[0]).toMatchObject({
-    title: "Another Book", relation: "Examines how education affects social mobility.",
-  });
   expect(importConfidenceFields(draft.confidenceNotes)).toEqual(new Set(["publisher", "pageCount"]));
   expect(adapter.parse(`~~~json\n${sample}\n~~~`)).toEqual(draft);
 });
@@ -47,9 +44,10 @@ test("accepts missing or null optional fields and rejects missing identity, malf
 test("uses edited form values and includes quotes only when individually selected", () => {
   const draft = adapter.parse(JSON.stringify({
     schema_version: 1, title: "Sample", authors: [{ name: "Jane Doe" }],
-    notable_quotes: ["Quote one", "Quote two"], related_books: [{ title: "Suggestion" }],
+    notable_quotes: ["Quote one", "Quote two"], related_books: [{ title: "Suggestion" }, { older_format: true }],
     confidence_notes: "Check authors[0].born_year and notable_quotes.",
   }));
+  expect(draft).not.toHaveProperty("related");
   const form = new FormData();
   form.set("import-author-0-name", "Doe, Jane");
   form.set("import-author-0-born", "1960");

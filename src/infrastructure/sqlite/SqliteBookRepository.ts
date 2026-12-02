@@ -23,7 +23,7 @@ const selectBooks = `SELECT books.id, books.created_at AS "createdAt", books.upd
        books.language,
        books.publisher,
        books.published_year AS "publishedYear",
-       books.page_count AS "pageCount",
+       CASE WHEN books.page_count > 0 THEN books.page_count END AS "pageCount",
        books.series_name AS "seriesName",
        books.series_number AS "seriesNumber",
        books.status,

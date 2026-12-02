@@ -3,7 +3,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use sqlx::{Connection, SqlitePool};
+use sqlx::{Connection, SqliteConnection, SqlitePool};
+
+use crate::sqlite::app_migrator;
 
 use super::{COVERS, DATABASE, Result, archive, create_backup, invalid, sync_directory};
 use crate::sqlite::migration_backup::{open_read_only, verify_integrity};
@@ -94,33 +96,7 @@ pub(super) async fn restore(pool: &mut SqlitePool, root: &Path, source: &Path) -
 async fn verify_compatible(live: &Path, candidate: &Path) -> Result<()> {
     let mut expected = open_read_only(live).await?;
     let mut restored = open_read_only(candidate).await?;
-    // Compare actual definitions as well as migration checksums. A copied
-    // ledger alone would accept altered tables, views, or triggers.
-    const SCHEMA: &str = "SELECT type, name, tbl_name, sql FROM sqlite_schema ORDER BY type, name";
-    type SchemaRow = (String, String, String, Option<String>);
-    let expected_schema = sqlx::query_as::<_, SchemaRow>(SCHEMA)
-        .fetch_all(&mut expected)
-        .await?;
-    let restored_schema = sqlx::query_as::<_, SchemaRow>(SCHEMA)
-        .fetch_all(&mut restored)
-        .await?;
-    const MIGRATIONS: &str =
-        "SELECT version, success, checksum FROM _sqlx_migrations ORDER BY version";
-    type MigrationRow = (i64, bool, Vec<u8>);
-    let expected_migrations = sqlx::query_as::<_, MigrationRow>(MIGRATIONS)
-        .fetch_all(&mut expected)
-        .await?;
-    if expected_schema != restored_schema
-        || expected_migrations
-            != sqlx::query_as::<_, MigrationRow>(MIGRATIONS)
-                .fetch_all(&mut restored)
-                .await?
-    {
-        return Err(invalid(
-            "This backup uses a database schema incompatible with this Bookorner version.",
-        )
-        .into());
-    }
+    verify_schema(&mut expected, &mut restored).await?;
     let mode: String = sqlx::query_scalar("PRAGMA journal_mode")
         .fetch_one(&mut restored)
         .await?;
@@ -137,6 +113,54 @@ async fn verify_compatible(live: &Path, candidate: &Path) -> Result<()> {
     restored.close().await?;
     expected.close().await?;
     ensure_no_sidecars(candidate)?;
+    Ok(())
+}
+
+async fn verify_schema(
+    live: &mut SqliteConnection,
+    candidate: &mut SqliteConnection,
+) -> Result<()> {
+    // Compare both the migration ledger and the actual schema definitions.
+    // Older versions must match a known prefix before the normal startup runner upgrades them.
+    const SCHEMA: &str = "SELECT type, name, tbl_name, sql FROM sqlite_schema ORDER BY type, name";
+    const MIGRATIONS: &str =
+        "SELECT version, success, checksum FROM _sqlx_migrations ORDER BY version";
+    type SchemaRow = (String, String, String, Option<String>);
+    type MigrationRow = (i64, bool, Vec<u8>);
+
+    let incompatible =
+        || invalid("This backup uses a database schema incompatible with this Bookorner version.");
+    let live_migrations: Vec<MigrationRow> =
+        sqlx::query_as(MIGRATIONS).fetch_all(&mut *live).await?;
+    let restored_migrations: Vec<MigrationRow> = sqlx::query_as(MIGRATIONS)
+        .fetch_all(&mut *candidate)
+        .await
+        .map_err(|_| incompatible())?;
+    if restored_migrations.is_empty() || !live_migrations.starts_with(&restored_migrations) {
+        return Err(incompatible().into());
+    }
+
+    let expected_schema: Vec<SchemaRow> = if live_migrations == restored_migrations {
+        sqlx::query_as(SCHEMA).fetch_all(live).await?
+    } else {
+        let mut known = SqliteConnection::connect("sqlite::memory:").await?;
+        let mut migrator = app_migrator();
+        migrator
+            .migrations
+            .to_mut()
+            .truncate(restored_migrations.len());
+        migrator.run_direct(None, &mut known, false).await?;
+        let known_migrations: Vec<MigrationRow> =
+            sqlx::query_as(MIGRATIONS).fetch_all(&mut known).await?;
+        if known_migrations != restored_migrations {
+            return Err(incompatible().into());
+        }
+        sqlx::query_as(SCHEMA).fetch_all(&mut known).await?
+    };
+    let restored_schema: Vec<SchemaRow> = sqlx::query_as(SCHEMA).fetch_all(candidate).await?;
+    if expected_schema != restored_schema {
+        return Err(incompatible().into());
+    }
     Ok(())
 }
 

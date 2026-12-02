@@ -114,16 +114,6 @@ export function BookImportFields({ draft, label }: { readonly draft: BookImportD
           ))}
         </fieldset>
       )}
-      {draft.related.length > 0 && (
-        <section className="sm:col-span-2" aria-label="Suggested related books">
-          <h3 className="font-medium">{label("Suggested related books", "related")}</h3>
-          <ul className="mt-1 list-disc space-y-1 pl-5 text-sm">
-            {draft.related.map(({ title, author, relation }, index) => (
-              <li key={index}>{[title, author, relation].filter(Boolean).join(" · ")}</li>
-            ))}
-          </ul>
-        </section>
-      )}
     </>
   );
 }

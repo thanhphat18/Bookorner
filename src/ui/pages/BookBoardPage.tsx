@@ -3,7 +3,6 @@ import type { ReviewDraft } from "../../application/ports/ReviewRepository";
 import type { NoteService } from "../../application/services/NoteService";
 import type { ReviewService } from "../../application/services/ReviewService";
 import type { TagService } from "../../application/services/TagService";
-import type { BookConnectionService } from "../../application/services/BookConnectionService";
 import type { BookService } from "../../application/services/BookService";
 import type { Book } from "../../domain/entities/Book";
 import { NotFoundError } from "../../domain/errors/NotFoundError";
@@ -13,7 +12,6 @@ import { BookMetadata, formatLabels, sourceTypeLabels } from "../components/Book
 import { DeleteBookButton } from "../components/DeleteBookButton";
 
 import { NotesPanel } from "../components/NotesPanel";
-import { RelatedBooks } from "../components/RelatedBooks";
 import { ReviewPanel } from "../components/ReviewPanel";
 import { TagsPanel } from "../components/TagsPanel";
 
@@ -32,9 +30,8 @@ interface BookBoardPageProps {
   readonly reviews: ReviewService;
   readonly tags: TagService;
   readonly bookId: number;
-  readonly connections: BookConnectionService | undefined;
-  readonly onOpenBook: (id: number) => void;
   readonly onBack: () => void;
+  readonly onRead: () => void;
   readonly onDelete: () => Promise<void>;
   readonly onDeleted: () => void;
   readonly onEdit: () => void;
@@ -51,7 +48,7 @@ function OverviewField({ title, text }: { readonly title: string; readonly text:
   );
 }
 
-export default function BookBoardPage({ service, covers, notes, reviews, tags, bookId, connections, onOpenBook, onBack, onEdit, onDelete, onDeleted }: BookBoardPageProps) {
+export default function BookBoardPage({ service, covers, notes, reviews, tags, bookId, onBack, onRead, onEdit, onDelete, onDeleted }: BookBoardPageProps) {
   const back = useRef<HTMLButtonElement>(null);
   const [book, setBook] = useState<Book | null>(null);
   const [error, setError] = useState("");
@@ -105,6 +102,7 @@ export default function BookBoardPage({ service, covers, notes, reviews, tags, b
               {book.details.subtitle && <p className="mt-1 wrap-break-word text-slate-600 dark:text-slate-300">{book.details.subtitle}</p>}
               <BookMetadata authorNames={book.details.authorNames} status={book.details.status} rating={book.details.rating} />
               <div className="mt-4 flex flex-wrap gap-2">
+                <button type="button" onClick={onRead} className="rounded-lg bg-indigo-700 px-3 py-2 text-sm font-semibold text-white">Open Reading Mode</button>
                 <button type="button" onClick={onEdit} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold dark:border-slate-700">Edit book</button>
                 <DeleteBookButton title={book.details.title} onDelete={onDelete} onDeleted={onDeleted} />
               </div>
@@ -138,7 +136,6 @@ export default function BookBoardPage({ service, covers, notes, reviews, tags, b
               <OverviewField title="Context" text={book.details.context} />
               {book.details.keyTakeaway && <OverviewField title="Key takeaway" text={book.details.keyTakeaway} />}
               <TagsPanel service={tags} bookId={bookId} />
-              {connections && <RelatedBooks service={connections} bookId={bookId} onOpen={onOpenBook} />}
             </div>
           </section>
           <div id="book-panel-notes" role="tabpanel" aria-labelledby="book-tab-notes" hidden={tab !== "notes"} tabIndex={0} className="mt-5">

@@ -1,4 +1,6 @@
 import { MaintenanceService } from "../application/services/MaintenanceService";
+import { ReadingService } from "../application/services/ReadingService";
+import { SqliteReadingRepository } from "./sqlite/SqliteReadingRepository";
 import { StatsService } from "../application/services/StatsService";
 import { TauriLibraryMaintenance } from "./files/TauriLibraryMaintenance";
 import { SqliteReadingStatsRepository } from "./sqlite/SqliteReadingStatsRepository";
@@ -8,7 +10,6 @@ import { BookImportAdapter } from "../application/adapters/BookImportAdapter";
 import { BookImportService } from "../application/services/BookImportService";
 import { AuthorService } from "../application/services/AuthorService";
 import { CoverService } from "../application/services/CoverService";
-import { BookConnectionService } from "../application/services/BookConnectionService";
 import { BookService } from "../application/services/BookService";
 import { LibraryService } from "../application/services/LibraryService";
 import { NoteService } from "../application/services/NoteService";
@@ -21,7 +22,6 @@ import { SqliteReviewRepository } from "./sqlite/SqliteReviewRepository";
 import { SqliteTagRepository } from "./sqlite/SqliteTagRepository";
 import { Database } from "./sqlite/Database";
 import { SqliteAuthorRepository } from "./sqlite/SqliteAuthorRepository";
-import { SqliteBookConnectionRepository } from "./sqlite/SqliteBookConnectionRepository";
 import { SqliteBookRepository } from "./sqlite/SqliteBookRepository";
 import { SqliteLibraryRepository } from "./sqlite/SqliteLibraryRepository";
 
@@ -46,10 +46,6 @@ export function createBookService(): BookService {
 
 export function createBookImportService(): BookImportService {
   return new BookImportService(new BookImportAdapter(), createBookRepository());
-}
-
-export function createBookConnectionService(): BookConnectionService {
-  return new BookConnectionService(new SqliteBookConnectionRepository(createDatabase()));
 }
 
 export function createCoverService(): CoverService {
@@ -86,4 +82,11 @@ export function createMaintenanceService(): MaintenanceService {
 
 export function createStatsService(): StatsService {
   return new StatsService(new SqliteReadingStatsRepository(createDatabase()));
+}
+
+export function createReadingService(): ReadingService {
+  return new ReadingService(new SqliteReadingRepository(createDatabase(),
+    (bookId, page) => invoke("save_reading_position", { bookId, page }),
+    (session) => invoke("save_reading_session", { session }),
+  ));
 }
