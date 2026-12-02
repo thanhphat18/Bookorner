@@ -44,7 +44,7 @@ codesign --verify --deep --strict src-tauri/target/release/bundle/macos/Bookorne
 - The checkout matched the reviewed baseline at `21fcca9`. The baseline build and 76 tests passed. The release build, 82 Vitest tests, 15 locked Rust tests, Rust formatting and Git whitespace checks passed. The opt-in benchmark remained skipped. The Apple Silicon bundle passed strict verification after ad hoc signing.
 - Fresh startup and a disposable version-002 copy passed. The guarded migration created one pre-003 backup for the upgrade. Native tests covered current and older ZIP restores, plus a failed save and a duplicate session submission after a newer page had been saved.
 - The macOS QA build used a temporary data directory and its own bundle identifier. Reading Mode, both entry points, session recovery and retry, the calendar, legacy import and deletion passed. The temporary clock verified a five-minute allocation on each side of local midnight. Normal and narrow window widths were checked. At normal width, Tab, arrow and Return keys selected a calendar day and opened Reading Mode. A current ZIP was restored through the native picker and the relaunched library recovered both books’ activity.
-- The installed production bundle and one week of use in the regular account remain open.
+- The signed `v0.1.0` bundle was installed on Apple Silicon. The installed app opened the existing library, preserved books, notes and covers, and recorded migration 003 once. Reading Progress, Reading Mode, capture controls and Book Board deletion passed the installed-app checks. Regular-use persistence and the one-week check remain open.
 
 ### Phase 7 performance fixture
 
@@ -73,5 +73,6 @@ fi
 
 ## Real-world use
 
-- [ ] In your regular account, open the installed app from Applications, confirm your existing library appears, and verify a normal saved change survives Cmd+Q and reopening.
+- [x] Open the installed app from Applications and confirm the existing library appears.
+- [ ] Verify a normal saved change survives Cmd+Q and reopening during regular use.
 - [ ] Use Bookorner with real books for one week. Record reproducible issues. Keep backup restoration and destructive checks in the disposable account.
