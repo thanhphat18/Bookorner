@@ -20,7 +20,7 @@ codesign --verify --deep --strict src-tauri/target/release/bundle/macos/Bookorne
 - M2 manages distinct people with identical names and supports reviewed author merges, reassignments and detachments.
 - M3 supports up to 50 books in a reviewed, atomic JSON import. A durable receipt reconciles a committed request after a retry or restart.
 - M4 paginates Library grid and list results at nine books per page and displays Reading Mode progress on the Book Board.
-- M5 verifies the release on disposable libraries. The candidate version requires owner approval. Building a review bundle leaves production and publication pending.
+- M5 verifies the release on disposable libraries. The owner selected version `0.1.1` for the Apple Silicon candidate. Installation and publication are separate steps.
 
 ### M5 verification on December 3, 2026
 
@@ -28,7 +28,7 @@ codesign --verify --deep --strict src-tauri/target/release/bundle/macos/Bookorne
 - Verified direct upgrades and ZIP restore from schema 003 through 006, plus a legacy schema-002 ZIP restore. Compared original rows, the upgraded library, and the verified migration snapshot. Checked relational rows, covers, notes and quotes, review, legacy metadata, page positions, sessions, daily totals, pending timer, SQLite integrity, and foreign keys. Also checked a blocked backup, a failed migration that rolled back, corrupt and incompatible ZIP rejection, and interrupted restore recovery.
 - Exercised manual book entry and editing, deletion, author merge and reassignment, batch import rollback and receipt recovery, pagination and progress preferences, Reading Mode retry and recovery, and cover rendering through an isolated native build. The packaged QA copy restored both schema 006 and schema 003 through the macOS file picker and restarted. The native JSON and CSV exports matched the existing export contracts. JSON and CSV are exports for inspection. The ZIP is the restore format and includes reading state and cover files.
 - In the packaged QA build, alternating searches in a library with 1,000 generated books took 286 ms median and 423 ms at the 95th percentile across 12 samples, including the 250 ms search delay. The Library rendered nine cards per page. The separate repository benchmark measured 0.422 ms median and 1.839 ms at the 95th percentile for rows and snippets. The 50-book native SQLite import took 109 ms in the final locked test run.
-- The Apple Silicon review bundle retains configured version `0.1.0` and passed strict ad hoc signature verification. Runtime checks used scratch binaries with diagnostic hooks, separate WebKit profiles, and asserted disposable paths. The production-identifier bundle was inspected without launching, and the production data directory was excluded from testing. Version approval and production release authorization remain pending.
+- The initial M5 Apple Silicon review bundle used version `0.1.0` and passed strict ad hoc signature verification. Runtime checks used scratch binaries with diagnostic hooks, separate WebKit profiles, and asserted disposable paths. The production-identifier bundle was inspected without launching, and the production data directory was excluded from testing. The owner subsequently selected version `0.1.1`.
 
 ### Upgrade and rollback
 
