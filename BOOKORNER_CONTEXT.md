@@ -22,7 +22,7 @@ Your goals, in priority order:
 - **Only I use it.** No accounts, no cloud, no sharing.
 - It runs as a **native macOS app** (not a web page), **fully offline**, using my computer's storage.
 - I enter data **manually** (I enjoy building each book's board). There is **no automatic scraping**.
-- An **optional** feature lets me paste **AI-generated JSON** (section 9) to prefill a book. It must be off-switchable, validated, and previewed before saving.
+- An **optional** feature lets me paste **AI-generated JSON** (section 9) to prepare one book or a batch of up to 50 books. It must be off-switchable, validated, and previewed before saving.
 - Priorities: modern technology to learn from, stable, low cost (everything free), low data and disk usage.
 
 ---
@@ -183,11 +183,15 @@ export interface BookRepository {
 
 ## 7. DATA MODEL (SQLite, starting point)
 
-Tables: `books`, `authors`, `book_authors`, `tags` (kind: genre or tag), `book_tags`, `notes` (kind: note, quote, highlight, idea), `book_links` (version 1.1). Full-text search virtual table (FTS5) added in the search phase.
+The released `v0.1.0` schema ends at migration 003. The next release branch adds composed and edition-year handling (004), author identity (005), and durable batch-import receipts (006). The Library and Book Board changes use that schema as-is.
+
+Tables include `books`, `authors`, `book_authors`, `tags`, `book_tags`, `notes`, `book_links`, and the FTS5 `book_search` index. Reading Mode stores `reading_positions`, `reading_sessions`, `reading_session_days`, and the pending `reading_timer`. The `import_receipts` table lets an interrupted import recover its result without creating books twice.
 
 Key `books` columns: id, title (required), subtitle, isbn, language, publisher, published_year, page_count, series_name, series_number, status (want_to_read, reading, finished, abandoned), rating (1 to 5), started_on, finished_on, format (paper, ebook, audio), source_type (bought, borrowed, library, gift, pdf), source_detail, location, summary, context, key_takeaway, review (Markdown), cover_path (relative), created_at, updated_at.
 
-`authors`: id, name (unique), bio, born_year, died_year, nationality.
+`books.composed_year` records when a work was composed. The existing `published_year` and the `edition_year_confirmed` flag describe the recorded edition. Existing unconfirmed publication years remain available, and subtitle, ISBN and series remain stored and exportable.
+
+`authors`: id, name, bio, born_year, died_year, nationality. The author ID identifies a person. Similar or identical names can refer to distinct people. Merges require confirmation and explicit choices for conflicting metadata.
 `notes`: id, book_id, kind, content (Markdown), page, created_at.
 
 Rules:
@@ -200,87 +204,34 @@ Rules:
 ### Storage data folder
 
 ```
-~/Library/Application Support/com.yourname.bookorner/
+~/Library/Application Support/com.bookorner.app/
   bookorner.db
   covers/        (optimized covers named by content hash)
   covers/thumbs/ (about 200 px wide)
-  backups/       (keep the latest 5 zips)
+  backups/       (keep the latest five routine ZIPs and separate safety backups)
 ```
 
 ### Storage-saving rules
 
-Covers max about 600 px wide, WebP (or JPEG about 80%), thumbnails about 200 px, file names by content hash (no duplicates), link to PDFs or ebooks instead of copying, WAL mode plus occasional VACUUM, only 5 backups, a tool to remove orphan cover files.
+Covers max about 600 px wide, WebP (or JPEG about 80%), thumbnails about 200 px, file names by content hash (no duplicates), link to PDFs or ebooks instead of copying, WAL mode plus occasional VACUUM, five routine backups, a tool to remove orphan cover files.
 
 ---
 
 ## 8. FEATURES BY VERSION
 
-**Version 1.0:** add, view, edit, delete books; a book "board" with tabs (Overview, Notes and Quotes, Review, Source); covers; notes, quotes and Markdown review; authors with bios; full-text search, filters and sorting; manual backup and restore; JSON and CSV export.
+**Released v0.1.0.** Library, Book Board, covers, notes and quotes, Markdown reviews, authors, full-text search, tags, links, backup and restore, JSON and CSV export, and Reading Mode with focus activity and timer recovery.
 
-**Version 1.1 (optional):** AI JSON import with preview; related-book links and "read next"; reading statistics.
+**Next release branch.** Simplified book metadata, composed year and confirmed edition year, explicit author identity management, reviewed batch import, and nine-book pages in both Library layouts. The optional Library progress display and Book Board use the progress saved by Reading Mode. See [release acceptance](RELEASE_ACCEPTANCE.md) for upgrade and rollback steps.
 
-**Non-goals:** web hosting, accounts, cloud sync, automatic metadata scraping, copying full book files into the app.
+**Non-goals.** Web hosting, accounts, cloud sync, automatic metadata scraping, and copying full book files into the app.
 
 ---
 
 ## 9. AI JSON IMPORT (optional feature)
 
-The JSON schema below is what I ask an AI to produce. The importer must validate it with Zod, strip code fences, show readable errors, and open a **prefilled form for me to review**. Nothing is saved automatically. Fields listed in `confidence_notes` are highlighted as "verify me". Duplicate check by ISBN or title plus author.
+[BOOK_RESEARCH_PROMPT.md](BOOK_RESEARCH_PROMPT.md) is the maintained authoring contract and contains the v2 example. Version 2 takes a `books` array of one to 50 entries with separate `composed_year` and `published_year` fields. Leave unverified values null. The importer also accepts a v1 single-book object and keeps supplied legacy metadata.
 
-```json
-{
-  "schema_version": 1,
-  "title": "Example Title",
-  "subtitle": null,
-  "authors": [
-    { "name": "Jane Doe", "bio": "Short factual biography.", "born_year": 1960, "died_year": null, "nationality": "British" }
-  ],
-  "language": "English",
-  "publisher": null,
-  "published_year": 2015,
-  "page_count": null,
-  "isbn": null,
-  "series": { "name": null, "number": null },
-  "genres": ["Non-fiction", "History"],
-  "tags": ["habits", "society"],
-  "summary": "120-180 word summary.",
-  "context": "Why and when it was written.",
-  "key_ideas": ["Idea one", "Idea two"],
-  "themes": ["memory", "power"],
-  "notable_quotes": [],
-  "related_books": [
-    { "title": "Another Book", "author": "John Roe", "relation": "similar topic" }
-  ],
-  "confidence_notes": "Unsure about page count and publisher."
-}
-```
-
-Mapping: title/subtitle/language/publisher/year/pages/isbn go to `books`; `authors[]` to `authors` plus `book_authors` (reuse by name); `series` to series columns; `genres` and `tags` to `tags`; summary and context to the matching columns; `key_ideas` and `themes` become suggested tags plus a starter note of kind idea; `notable_quotes` only if I confirm them; `related_books` are suggestions only; `confidence_notes` is shown in the preview and not saved.
-
-Design hint: the import should use an **Adapter** (JSON to domain objects) and a **Factory/Builder** to create the `Book` entity, and be covered by Vitest tests (valid sample, missing fields, broken JSON).
-
-### Prompt I use to get this JSON from an AI
-
-```
-You are a careful research assistant helping me build a personal book database.
-Research this book:
-Title: {TITLE}
-Author: {AUTHOR}
-Edition/ISBN (optional): {ISBN}
-
-Return ONLY valid JSON that follows the schema I give you. No markdown code
-fences, no commentary before or after.
-Rules:
-1. Never invent facts. If unsure, use null.
-2. Summary: 120-180 words, own words, no spoilers beyond back-cover level.
-3. Context: 60-120 words on when and why it was written and its place in its field.
-4. Author bio: 60-100 words, factual.
-5. key_ideas: 3-7 short items. themes: 3-6 words or phrases.
-6. notable_quotes: empty unless certain of exact wording; under 25 words each.
-7. related_books: up to 5 with a relation label.
-8. In confidence_notes, list every field you are unsure about.
-Schema: {PASTE SCHEMA}
-```
+Enable AI JSON import in Settings, then open it from Add Book. The importer checks the envelope and each entry. The review keeps valid entries available when another entry is invalid. Resolve author identities by selecting an existing person or explicitly creating one. Confirm duplicate editions, selected quotes and related-book suggestions in the preview. The chosen books save in one transaction, together with the receipt used to recover a committed result after an interruption.
 
 ---
 

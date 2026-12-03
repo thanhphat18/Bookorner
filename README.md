@@ -5,7 +5,7 @@ Bookorner is a local macOS library app built with Tauri, React, TypeScript and V
 ## Development
 
 - `npm ci` installs dependencies from the lockfile.
-- `npm run tauri dev` opens the development app.
+- `npm run tauri dev` opens the development app. Use a separate macOS QA account or a verified isolated build before launching it. By default it resolves the same application data directory as the installed app in your account.
 - `npm run build` type-checks and builds the production frontend.
 - `npm test` runs Vitest once. Put new unit tests under `tests/` using the paths of the source files they cover.
 

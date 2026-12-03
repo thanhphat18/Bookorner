@@ -14,11 +14,35 @@ codesign --force --sign - src-tauri/target/release/bundle/macos/Bookorner.app
 codesign --verify --deep --strict src-tauri/target/release/bundle/macos/Bookorner.app
 ```
 
-## Install
+## Next release candidate
 
-1. Quit the running copy of Bookorner. In Finder, drag `Bookorner.app` into Applications. If Finder asks to replace a previous copy, confirm that it is the Bookorner app bundle.
-2. For the checks below, create or use a separate macOS user with the short name `bookornerqa`. Sign in to that account and open Bookorner from Applications without Terminal. Its empty library confirms the test account has separate data.
-3. Use only test books, images and exports in that account. Keep the real library closed during restore and other destructive checks. Bookorner uses `~/Library/Application Support/com.bookorner.app/` in the signed-in account. Leave the real account’s data folder in place.
+- M1 preserves existing metadata and adds composed year and explicit edition-year confirmation.
+- M2 manages distinct people with identical names and supports reviewed author merges, reassignments and detachments.
+- M3 supports up to 50 books in a reviewed, atomic JSON import. A durable receipt reconciles a committed request after a retry or restart.
+- M4 paginates Library grid and list results at nine books per page and displays Reading Mode progress on the Book Board.
+- M5 verifies the release on disposable libraries. The candidate version requires owner approval. Building a review bundle leaves production and publication pending.
+
+### M5 verification on December 3, 2026
+
+- Reviewed M4 at `3ed1765`. The M5 frontend build passed, along with 96 Vitest tests and 24 locked Rust tests. The opt-in frontend benchmark ran separately and passed. Rust formatting and Git whitespace checks passed.
+- Verified direct upgrades and ZIP restore from schema 003 through 006, plus a legacy schema-002 ZIP restore. Compared original rows, the upgraded library, and the verified migration snapshot. Checked relational rows, covers, notes and quotes, review, legacy metadata, page positions, sessions, daily totals, pending timer, SQLite integrity, and foreign keys. Also checked a blocked backup, a failed migration that rolled back, corrupt and incompatible ZIP rejection, and interrupted restore recovery.
+- Exercised manual book entry and editing, deletion, author merge and reassignment, batch import rollback and receipt recovery, pagination and progress preferences, Reading Mode retry and recovery, and cover rendering through an isolated native build. The packaged QA copy restored both schema 006 and schema 003 through the macOS file picker and restarted. The native JSON and CSV exports matched the existing export contracts. JSON and CSV are exports for inspection. The ZIP is the restore format and includes reading state and cover files.
+- In the packaged QA build, alternating searches in a library with 1,000 generated books took 286 ms median and 423 ms at the 95th percentile across 12 samples, including the 250 ms search delay. The Library rendered nine cards per page. The separate repository benchmark measured 0.422 ms median and 1.839 ms at the 95th percentile for rows and snippets. The 50-book native SQLite import took 109 ms in the final locked test run.
+- The Apple Silicon review bundle retains configured version `0.1.0` and passed strict ad hoc signature verification. Runtime checks used scratch binaries with diagnostic hooks, separate WebKit profiles, and asserted disposable paths. The production-identifier bundle was inspected without launching, and the production data directory was excluded from testing. Version approval and production release authorization remain pending.
+
+### Upgrade and rollback
+
+1. Keep the released app bundle available. In the previous compatible app, create a ZIP from Settings and copy it outside the routine backup directory. Store it alongside the previous bundle.
+2. Verify the ZIP in a separate macOS QA account or a verified isolated build. Confirm the library and cover images, then test restoring the ZIP. Use a second disposable copy to rehearse the upgrade.
+3. With separate owner authorization, quit Bookorner before replacing the production app. The first launch of the new build verifies a database snapshot before applying pending migrations. Confirm the expected books, relationships, covers and Reading Mode state after startup.
+4. If rollback is authorized, quit the upgraded app and preserve a separate verified ZIP of the upgraded library and covers. Use the previous compatible bundle with the verified pre-upgrade ZIP in a clean data directory first. Only switch the production data back after confirming the restore. An older bundle cannot safely read the upgraded database directly.
+
+The pre-migration database snapshot protects SQLite migration recovery. Keep the pre-upgrade ZIP for rollback because it also contains covers.
+
+## Launch a disposable copy
+
+1. Sign into a separate macOS QA account and open the candidate from its own location. For an isolated build in your regular account, use a unique bundle identifier and WebKit profile and verify the resolved app-config and app-data paths before storage setup.
+2. Use only test books, images and exports. In the default configuration, the development and bundled app both use `~/Library/Application Support/com.bookorner.app/` in the signed-in account.
 
 ## Disposable native checks
 

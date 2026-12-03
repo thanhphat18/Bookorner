@@ -6,7 +6,7 @@ use std::{
 
 use serde_json::Value;
 use sqlx::{
-    SqlitePool,
+    SqliteConnection, SqlitePool,
     sqlite::{SqliteConnectOptions, SqlitePoolOptions},
 };
 use tauri::{
@@ -510,7 +510,7 @@ fn restores_verified_version_two_backup_and_upgrades_it_on_restart() {
     });
 }
 
-async fn version_three_rows(pool: &SqlitePool) -> Vec<Vec<String>> {
+async fn version_three_rows(connection: &mut SqliteConnection) -> Vec<Vec<String>> {
     let mut rows = Vec::new();
     for query in [
         "SELECT json_array(id, title, subtitle, isbn, language, publisher, published_year,
@@ -529,7 +529,12 @@ async fn version_three_rows(pool: &SqlitePool) -> Vec<Vec<String>> {
         "SELECT json_array(session_id, activity_date, focus_seconds) FROM reading_session_days ORDER BY session_id, activity_date",
         "SELECT json_array(slot, book_id, draft) FROM reading_timer ORDER BY slot",
     ] {
-        rows.push(sqlx::query_scalar(query).fetch_all(pool).await.unwrap());
+        rows.push(
+            sqlx::query_scalar(query)
+                .fetch_all(&mut *connection)
+                .await
+                .unwrap(),
+        );
     }
     rows
 }
@@ -587,9 +592,25 @@ fn upgrade_and_restore(version: usize) {
              INSERT INTO book_links VALUES (1, 2, 'companion');
              INSERT INTO reading_positions VALUES (1, 84, '2026-12-02T17:00:00Z');
              INSERT INTO reading_sessions VALUES ('saved-session', 1, '2026-12-02T17:00:00Z', '2026-12-02T17:25:00Z', 1500, 70, 84);
-             INSERT INTO reading_session_days VALUES ('saved-session', '2026-12-03', 1500);
-             INSERT INTO reading_timer VALUES (1, 1, '{\"id\":\"pending-session\"}');"
+             INSERT INTO reading_session_days VALUES ('saved-session', '2026-12-03', 1500);"
         ).execute(&pool).await.unwrap();
+        let pending = serde_json::json!({
+            "id": "pending-session",
+            "bookId": 1,
+            "startedAt": 1796232600000_i64,
+            "startPage": 84,
+            "segments": [{
+                "start": 1796232600000_i64,
+                "end": 1796232900000_i64,
+                "timeZone": "Asia/Ho_Chi_Minh"
+            }],
+            "phase": { "kind": "review", "at": 1796232900000_i64, "endingPage": "96" }
+        });
+        sqlx::query("INSERT INTO reading_timer VALUES (1, 1, ?)")
+            .bind(pending.to_string())
+            .execute(&pool)
+            .await
+            .unwrap();
         if version >= 4 {
             sqlx::query(
                 "UPDATE books SET composed_year = -511, edition_year_confirmed = 1 WHERE id = 1",
@@ -598,7 +619,7 @@ fn upgrade_and_restore(version: usize) {
             .await
             .unwrap();
         }
-        let rows = version_three_rows(&pool).await;
+        let rows = version_three_rows(&mut *pool.acquire().await.unwrap()).await;
         let zip = create_backup(&pool, &root, true).await.unwrap();
         pool.close().await;
         (rows, PathBuf::from(zip.path))
@@ -620,7 +641,10 @@ fn upgrade_and_restore(version: usize) {
             let app = start(root);
             async_runtime::block_on(async {
                 let pool = database_pool(&app.state::<DbInstances>()).await.unwrap();
-                assert_eq!(version_three_rows(&pool).await, before);
+                assert_eq!(
+                    version_three_rows(&mut *pool.acquire().await.unwrap()).await,
+                    before
+                );
                 let years: (i64, Option<i64>, bool) = sqlx::query_as(
                     "SELECT published_year, composed_year, edition_year_confirmed FROM books WHERE id = 1",
                 )
@@ -682,6 +706,7 @@ fn upgrade_and_restore(version: usize) {
                         .await
                         .unwrap();
                 assert_eq!(max_version, version as i64);
+                assert_eq!(version_three_rows(&mut backup).await, before);
                 assert_eq!(
                     fs::read(root.join(cover)).unwrap(),
                     b"synthetic cover image"

@@ -157,3 +157,54 @@ fn backup_creation_or_verification_failure_prevents_schema_change() {
         assert_eq!(fs::read_dir(backup_path).unwrap().count(), 0);
     });
 }
+
+#[test]
+fn failed_pending_migration_rolls_back_changes_and_keeps_verified_snapshot() {
+    async_runtime::block_on(async {
+        let directory = tempfile::tempdir().unwrap();
+        let database = directory.path().join("bookorner.db");
+        let (pool, valid) = fixture(
+            &database,
+            "CREATE TABLE existing(id INTEGER PRIMARY KEY);
+             INSERT INTO existing VALUES (42);",
+        )
+        .await;
+        let failing = Migrator::with_migrations(vec![
+            valid.iter().next().unwrap().clone(),
+            migration(
+                3,
+                "CREATE TABLE upgraded(id INTEGER PRIMARY KEY);
+                          UPDATE existing SET id = 84;
+                          INSERT INTO missing_table VALUES (1);",
+            ),
+        ]);
+
+        let error = run(&pool, &failing).await.unwrap_err().to_string();
+        assert!(error.contains("missing_table"), "{error}");
+        assert!(!upgraded(&pool).await);
+        let original = "SELECT (SELECT MAX(version) FROM _sqlx_migrations), id FROM existing";
+        assert_eq!(
+            sqlx::query_as::<_, (i64, i64)>(original)
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            (1, 42)
+        );
+
+        let mut backups = fs::read_dir(directory.path().join("backups")).unwrap();
+        let backup = backups.next().unwrap().unwrap().path();
+        assert!(backups.next().is_none());
+        super::verify_integrity(&backup).await.unwrap();
+        let mut snapshot = open_read_only(&backup).await.unwrap();
+        assert_eq!(
+            sqlx::query_as::<_, (i64, i64)>(original)
+                .fetch_one(&mut snapshot)
+                .await
+                .unwrap(),
+            (1, 42)
+        );
+
+        run(&pool, &valid).await.unwrap();
+        assert!(upgraded(&pool).await);
+    });
+}
