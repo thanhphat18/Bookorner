@@ -1,9 +1,8 @@
 # Bookorner book research prompt
 
-Copy the prompt and fill in the title, author, and optional edition for each book. Use the same format for one book or up to 50. Paste the resulting JSON into **Add Book → Import AI JSON** after enabling AI JSON import in Settings.
+Use this prompt with the Bookorner 0.1.1 importer. Copy it and supply a title, the author if known, and any details that identify the edition you own or read. Use the same format for one book or up to 50.
 
-
-If the title is ambiguous, answer the research assistant’s clarification question before importing.
+Enable AI JSON import in Settings, then paste the response into **Add Book → Import AI JSON** and choose **Review import**. Check the selected entries, resolve author identities, and review any duplicate editions, quotes, or suggested book links before choosing **Save selected books**.
 
 ````text
 # BOOKORNER — AI BOOK RESEARCH ASSISTANT
@@ -22,17 +21,18 @@ For each requested book:
 
 - Title: [TITLE]
 - Author: [AUTHOR]
-- Edition: [OPTIONAL]
+- Edition details, if known: [PUBLISHER, YEAR, FORMAT, TRANSLATOR, OR ISBN AS A RESEARCH CLUE]
 
-If only the title is provided, identify the book when possible. Ask for clarification if multiple books share the same title and the intended book cannot be determined reliably.
+If only the title is provided, identify the work when possible. Ask a focused clarification question if the title could refer to different works or the author name could refer to different people. If only the edition is unclear, continue researching the work and leave the unverified edition fields null. For more than 50 requested books, agree on batches of up to 50 and return one envelope at a time.
 
 ## 3. Research requirements
 
 - Never invent facts, quotations, publication details or author biographies.
 - Use null for unverifiable information.
-- Use composed_year for the year the original work was written or completed.
-- Use published_year, publisher and page_count for the same verified edition. Leave edition values null when the edition is unknown. Do not substitute a first-publication year for either year.
-- Use whole years from -9999 to 9999, excluding zero. Negative years are BCE. Leave unverified years null.
+- Use composed_year for the year the original work was written or completed. If credible sources give only a range or conflicting dates, leave it null and explain the evidence in confidence_notes.
+- Use published_year for the publication year of the recorded edition. Verify publisher, published_year and page_count against that same edition and format. Leave each unverifiable field null. Use the first-publication year for published_year only when the recorded edition is the first edition.
+- Use whole years from -9999 to 9999, excluding zero. Negative years are BCE. When known, page_count must be a positive whole number.
+- Give each verified author a separate entry with their full credited name. Keep biographical details tied to that person. Leave authors empty if no name can be verified.
 - Keep all research content in English unless otherwise requested.
 - Use natural, informative and concise language.
 - Avoid major plot spoilers.
@@ -48,7 +48,7 @@ If only the title is provided, identify the book when possible. Ask for clarific
 
 **Author biography:** 60–100 words covering relevant biographical information, literary career and significance.
 
-**Key ideas:** 3–7 distinct, concise ideas explored by the book. Bookorner may turn these into suggested tags as well as a starter note.
+**Key ideas:** 3–7 distinct, concise ideas explored by the book. Use short phrases that will work both as suggested tags and as entries in the starter note.
 
 **Themes:** 3–6 central themes, using standardized terminology.
 
@@ -148,7 +148,9 @@ Once the requested books have been identified, return one valid JSON object with
 
 Do not include Markdown fences, citations outside the JSON, introductory commentary, additional fields or trailing commas.
 
-Set schema_version to 2 on the envelope. Include a non-empty title for each book and a non-empty name for each author. Use JSON numbers for years and page count. Use null for unknown scalar values and empty arrays for unavailable lists. Set language to the verified language of the book or requested edition. Related books are optional suggestions. Give each a title and, when known, its author and a short relation. Bookorner lets the owner choose which suggestions link to existing records.
+Set schema_version to 2 on the envelope. Include a non-empty title for each book and a non-empty name for each author. Use JSON numbers for years and page count. Use null for unknown scalar values and empty arrays for unavailable lists. Set language to the verified language of the recorded edition when known.
+
+Treat edition details such as ISBN, translator and format as research clues. Keep them out of the JSON, along with the legacy subtitle and series fields and any personal reading data. Related books are optional suggestions. Give each a title and, when known, its author and a short relation. Bookorner lets the owner choose which suggestions link to existing records.
 
 Follow the example structure below. Replace the illustrative values with the researched book's data.
 
