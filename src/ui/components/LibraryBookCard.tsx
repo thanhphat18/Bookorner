@@ -12,12 +12,11 @@ interface LibraryBookCardProps {
   readonly onOpen: () => void;
   readonly onEdit: () => void;
   readonly compact: boolean;
-  readonly showProgress: boolean;
 }
 
 const action = "rounded-lg px-3 py-2 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600";
 
-export function LibraryBookCard({ book, covers, compact, showProgress, onOpen, onEdit }: LibraryBookCardProps) {
+export function LibraryBookCard({ book, covers, compact, onOpen, onEdit }: LibraryBookCardProps) {
   return (
     <li className={compact ? "flex items-start gap-4 p-3 sm:px-4" : "rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900"}>
       <button type="button" onClick={onOpen} aria-label={`Open Book Board for ${book.title} from cover`}
@@ -32,9 +31,9 @@ export function LibraryBookCard({ book, covers, compact, showProgress, onOpen, o
           </button>
         </h3>
         <BookMetadata authorNames={book.authorNames} status={book.status} rating={book.rating} />
-        {showProgress && <div className="mt-2">
+        <div className="mt-2">
           <ReadingProgressValue page={book.currentPage} total={book.pageCount} bookTitle={book.title} />
-        </div>}
+        </div>
         {book.snippet && <SearchSnippet text={book.snippet} />}
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <button type="button" onClick={onOpen} aria-label={`View Book: ${book.title}`}

@@ -16,8 +16,6 @@ interface LibraryControlsProps {
   readonly facets: LibraryFacetOptions;
   readonly sort: LibrarySort;
   readonly onSort: (sort: LibrarySort) => void;
-  readonly showProgress: boolean;
-  readonly onToggleProgress: () => void;
 }
 
 const filterLabels: Record<keyof BookFilters, string> = {
@@ -33,7 +31,7 @@ const sortLabels: Record<LibrarySortKey, string> = {
 type FilterOption = readonly [string | number, string];
 const fieldStyle = "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900";
 
-export function LibraryControls({ searchInput, search, onSearch, filters, onFilters, facets, sort, onSort, showProgress, onToggleProgress }: LibraryControlsProps) {
+export function LibraryControls({ searchInput, search, onSearch, filters, onFilters, facets, sort, onSort }: LibraryControlsProps) {
   const options: Record<keyof BookFilters, readonly FilterOption[]> = {
     status: Object.entries(statusLabels),
     genre: facets.genre.map(({ id, label }) => [id, label]),
@@ -44,7 +42,6 @@ export function LibraryControls({ searchInput, search, onSearch, filters, onFilt
     source: Object.entries(sourceTypeLabels),
   };
 
-  const progressLabel = showProgress ? "Hide reading progress" : "Show reading progress";
   const fields = Object.keys(filterLabels) as (keyof BookFilters)[];
   const active = fields.filter((field) => filters[field] !== undefined);
 
@@ -81,18 +78,6 @@ export function LibraryControls({ searchInput, search, onSearch, filters, onFilt
             </>}
           </select>
         </label>
-        <button type="button" aria-label={progressLabel} title={progressLabel} onClick={onToggleProgress}
-          className="grid size-9 shrink-0 place-items-center rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800">
-          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"
-            fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-            {showProgress ? <>
-              <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z" />
-              <circle cx="12" cy="12" r="2.5" />
-            </> : <>
-              <path d="M3 3l18 18M10.5 6.1c.5-.1 1-.1 1.5-.1 6.5 0 10 6 10 6a17 17 0 0 1-2.4 2.9M6.4 7.7C3.6 9.5 2 12 2 12s3.5 6 10 6c1.6 0 3-.4 4.2-1" />
-            </>}
-          </svg>
-        </button>
       </div>
       <details className="rounded-lg border border-slate-300 px-3 py-2 dark:border-slate-700">
         <summary className="cursor-pointer text-sm font-medium">Filters{active.length > 0 && ` (${active.length})`}</summary>

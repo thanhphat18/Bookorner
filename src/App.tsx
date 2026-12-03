@@ -50,7 +50,7 @@ type BookPage =
 
 const importPreference = "bookorner.ai-import.enabled";
 const statsPreference = "bookorner.reading-stats.enabled";
-const libraryProgressPreference = "bookorner.library.reading-progress.visible";
+const readingSectionPreference = "bookorner.library.reading-progress.expanded";
 
 function App({ library, books, bookImport, authors, notes, reading, reviews, tags, covers, maintenance, stats }: AppProps) {
   const [importEnabled, setImportEnabled] = useState(() => window.localStorage.getItem(importPreference) === "true");
@@ -62,8 +62,8 @@ function App({ library, books, bookImport, authors, notes, reading, reviews, tag
   const [page, setPage] = useState<BookPage>({ kind: "library" });
   const [view, setView] = useState<LibraryView>("grid");
   const [libraryPage, setLibraryPage] = useState(1);
-  const [showLibraryProgress, setShowLibraryProgress] = useState(() =>
-    window.localStorage.getItem(libraryProgressPreference) !== "false");
+  const [readingSectionExpanded, setReadingSectionExpanded] = useState(() =>
+    window.localStorage.getItem(readingSectionPreference) !== "false");
   const [readingRevision, setReadingRevision] = useState(0);
   const [search, setSearch] = useState("");
   const [filters, setFilters] = useState<BookFilters>({});
@@ -108,10 +108,10 @@ function App({ library, books, bookImport, authors, notes, reading, reviews, tag
     setStatsEnabled(enabled);
   }
 
-  function toggleLibraryProgress() {
-    const visible = !showLibraryProgress;
-    window.localStorage.setItem(libraryProgressPreference, String(visible));
-    setShowLibraryProgress(visible);
+  function toggleReadingSection() {
+    const expanded = !readingSectionExpanded;
+    window.localStorage.setItem(readingSectionPreference, String(expanded));
+    setReadingSectionExpanded(expanded);
   }
 
   function navigate(destination: NavigationDestination) {
@@ -211,8 +211,8 @@ function App({ library, books, bookImport, authors, notes, reading, reviews, tag
           }}
           requestedPage={libraryPage}
           onPageChange={setLibraryPage}
-          showProgress={showLibraryProgress}
-          onToggleProgress={toggleLibraryProgress}
+          readingSectionExpanded={readingSectionExpanded}
+          onToggleReadingSection={toggleReadingSection}
           readingRevision={readingRevision}
           onViewChange={setView}
           onAdd={() => setPage({ kind: "editor", id: null })}

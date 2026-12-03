@@ -27,8 +27,8 @@ interface LibraryPageProps {
   readonly onSort: (sort: LibrarySort) => void;
   readonly requestedPage: number;
   readonly onPageChange: (page: number) => void;
-  readonly showProgress: boolean;
-  readonly onToggleProgress: () => void;
+  readonly readingSectionExpanded: boolean;
+  readonly onToggleReadingSection: () => void;
   readonly readingRevision: number;
   readonly onViewChange: (view: LibraryView) => void;
   readonly onOpen: (id: number) => void;
@@ -43,7 +43,7 @@ const addButton = "rounded-lg bg-indigo-700 px-4 py-2 font-semibold text-white h
 export function LibraryPage({
   service, covers, reading, view, onViewChange, onAdd, onOpen, onRead, onEdit,
   search, onSearch, filters, onFilters, sort, onSort, requestedPage, onPageChange,
-  showProgress, onToggleProgress, readingRevision,
+  readingSectionExpanded, onToggleReadingSection, readingRevision,
 }: LibraryPageProps) {
   const [facetError, setFacetError] = useState(false);
   const [facets, setFacets] = useState<LibraryFacetOptions>({ genre: [], tag: [], composedYear: [] });
@@ -140,12 +140,11 @@ export function LibraryPage({
       </div>
 
       <ReadingProgressShelf reading={reading} covers={covers} onRead={onRead} onEdit={onEdit}
-        showProgress={showProgress} readingRevision={readingRevision}
+        expanded={readingSectionExpanded} onToggle={onToggleReadingSection} readingRevision={readingRevision}
         onPick={() => searchInput.current?.focus()} />
 
       <LibraryControls searchInput={searchInput} search={search} onSearch={onSearch} filters={filters}
-        onFilters={onFilters} facets={facets} sort={sort} onSort={onSort}
-        showProgress={showProgress} onToggleProgress={onToggleProgress} />
+        onFilters={onFilters} facets={facets} sort={sort} onSort={onSort} />
       {facetError && <div className="page-state mt-3">
         <p role="status">Could not load genres, tags and years.</p>
         <button type="button" className="state-action" onClick={() => setRevision((current) => current + 1)}>Retry filters</button>
@@ -188,7 +187,6 @@ export function LibraryPage({
                 book={book}
                 covers={covers}
                 compact={view === "list"}
-                showProgress={showProgress}
                 onOpen={() => onOpen(book.id)}
                 onEdit={() => onEdit(book.id)}
               />

@@ -221,7 +221,7 @@ Covers max about 600 px wide, WebP (or JPEG about 80%), thumbnails about 200 px,
 
 **Released v0.1.0.** Library, Book Board, covers, notes and quotes, Markdown reviews, authors, full-text search, tags, links, backup and restore, JSON and CSV export, and Reading Mode with focus activity and timer recovery.
 
-**Next release branch.** Simplified book metadata, composed year and confirmed edition year, explicit author identity management, reviewed batch import, and nine-book pages in both Library layouts. The optional Library progress display and Book Board use the progress saved by Reading Mode. See [release acceptance](RELEASE_ACCEPTANCE.md) for upgrade and rollback steps.
+**Next release branch.** Simplified book metadata, composed year and confirmed edition year, explicit author identity management, reviewed batch import, and nine-book pages in both Library layouts. The Reading Progress panel in the Library can be collapsed, including its current-reading list and activity calendar. The Library cards and Book Board display progress saved by Reading Mode. See [release acceptance](RELEASE_ACCEPTANCE.md) for upgrade and rollback steps.
 
 **Non-goals.** Web hosting, accounts, cloud sync, automatic metadata scraping, and copying full book files into the app.
 
