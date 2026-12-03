@@ -14,7 +14,11 @@ codesign --force --sign - src-tauri/target/release/bundle/macos/Bookorner.app
 codesign --verify --deep --strict src-tauri/target/release/bundle/macos/Bookorner.app
 ```
 
-## Next release candidate
+## Bookorner 0.1.2
+
+The Library's Reading Progress heading now collapses and reopens the current-reading list and activity calendar. The app remembers the section's state. Book progress bars remain visible in Grid and List views. This patch continues to use schema 006.
+
+## Bookorner 0.1.1
 
 - M1 preserves existing metadata and adds composed year and explicit edition-year confirmation.
 - M2 manages distinct people with identical names and supports reviewed author merges, reassignments and detachments.
