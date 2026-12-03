@@ -35,8 +35,11 @@ export function createBookRepository(): SqliteBookRepository {
     createDatabase(),
     (id, details, coverChange) => invoke("save_book", { id, details, coverChange }),
     (id) => invoke("delete_book", { id }),
-    (details, imported, coverChange, acknowledgedIds) =>
-      invoke("save_book", { id: null, details, coverChange, imported: { ...imported, acknowledgedIds } }),
+    {
+      receipt: (requestId) => invoke("import_receipt", { requestId }),
+      review: (payload) => invoke("review_import", { payload }),
+      save: (requestId, payload) => invoke("save_import_batch", { requestId, payload }),
+    },
   );
 }
 
@@ -45,7 +48,7 @@ export function createBookService(): BookService {
 }
 
 export function createBookImportService(): BookImportService {
-  return new BookImportService(new BookImportAdapter(), createBookRepository());
+  return new BookImportService(new BookImportAdapter(), createBookRepository(), () => window.localStorage);
 }
 
 export function createCoverService(): CoverService {

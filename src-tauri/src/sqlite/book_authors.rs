@@ -8,17 +8,23 @@ const ATTACH_AUTHOR: &str =
 const DELETE_LINKS: &str =
     include_str!("../../../src/infrastructure/sqlite/book-queries/delete-author-links.sql");
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub(super) enum AuthorSelection {
-    Existing { id: i64 },
-    New { profile: AuthorDetails },
+    Existing {
+        id: i64,
+    },
+    New {
+        profile: AuthorDetails,
+        #[serde(rename = "batchKey")]
+        batch_key: Option<String>,
+    },
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct AuthorDetails {
-    name: String,
+    pub(super) name: String,
     bio: Option<String>,
     nationality: Option<String>,
     born_year: Option<i64>,
@@ -64,26 +70,16 @@ pub(super) async fn replace_links(
     for selection in selections {
         let id = match selection {
             AuthorSelection::Existing { id } => id,
-            AuthorSelection::New { profile } => {
-                if profile.name.trim().is_empty()
-                    || [profile.born_year, profile.died_year]
-                        .into_iter()
-                        .flatten()
-                        .any(|year| year == 0 || !(-9999..=9999).contains(&year))
-                    || matches!((profile.born_year, profile.died_year), (Some(born), Some(died)) if born > died)
-                {
-                    return Err(sqlx::Error::Protocol(
-                        "Check the new author's name and life dates.".into(),
-                    ));
-                }
-                sqlx::query_scalar(INSERT_AUTHOR)
-                    .bind(profile.name.trim())
-                    .bind(profile.bio)
-                    .bind(profile.nationality)
-                    .bind(profile.born_year)
-                    .bind(profile.died_year)
-                    .fetch_one(&mut *connection)
-                    .await?
+            AuthorSelection::New {
+                profile,
+                batch_key: None,
+            } => create_author(connection, profile).await?,
+            AuthorSelection::New {
+                batch_key: Some(_), ..
+            } => {
+                return Err(sqlx::Error::Protocol(
+                    "Resolve batch authors before attaching them.".into(),
+                ));
             }
         };
         sqlx::query(ATTACH_AUTHOR)
@@ -110,4 +106,29 @@ pub(super) async fn read_links(
         .into_iter()
         .map(|(id, name)| LinkedAuthor { id, name })
         .collect())
+}
+
+pub(super) async fn create_author(
+    connection: &mut SqliteConnection,
+    profile: AuthorDetails,
+) -> Result<i64, sqlx::Error> {
+    if profile.name.trim().is_empty()
+        || [profile.born_year, profile.died_year]
+            .into_iter()
+            .flatten()
+            .any(|year| year == 0 || !(-9999..=9999).contains(&year))
+        || matches!((profile.born_year, profile.died_year), (Some(born), Some(died)) if born > died)
+    {
+        return Err(sqlx::Error::Protocol(
+            "Check the new author's name and life dates.".into(),
+        ));
+    }
+    sqlx::query_scalar(INSERT_AUTHOR)
+        .bind(profile.name.trim())
+        .bind(profile.bio)
+        .bind(profile.nationality)
+        .bind(profile.born_year)
+        .bind(profile.died_year)
+        .fetch_one(&mut *connection)
+        .await
 }

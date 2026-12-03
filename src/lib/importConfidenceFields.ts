@@ -20,6 +20,7 @@ const aliases = {
   summary: ["summary", "synopsis"],
   context: ["context"],
   ideas: ["key ideas", "key idea", "theme", "themes", "starter note"],
+  relatedBooks: ["related books", "related book", "related title"],
   quotes: ["notable quotes", "quotes", "quotation", "quotations"],
 } as const;
 

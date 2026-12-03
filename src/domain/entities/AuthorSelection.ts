@@ -11,7 +11,7 @@ export interface AuthorDetails {
 
 export type AuthorSelection =
   | { readonly kind: "existing"; readonly id: number }
-  | { readonly kind: "new"; readonly profile: AuthorDetails };
+  | { readonly kind: "new"; readonly profile: AuthorDetails; readonly batchKey?: string };
 
 export function validateAuthorSelections(selections: readonly AuthorSelection[]): readonly AuthorSelection[] {
   const selected = new Set<number>();
@@ -30,7 +30,7 @@ export function validateAuthorSelections(selections: readonly AuthorSelection[])
       name, bio: bio ?? "", nationality: nationality ?? "",
       bornYear: String(bornYear ?? ""), diedYear: String(diedYear ?? ""),
     });
-    return [Object.freeze({ kind: "new", profile: Object.freeze({
+    return [Object.freeze({ kind: "new", batchKey: selection.batchKey, profile: Object.freeze({
       name: profile.name, bio: profile.bio, nationality: profile.nationality,
       bornYear: profile.bornYear, diedYear: profile.diedYear,
     }) })];

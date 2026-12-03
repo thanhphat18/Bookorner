@@ -1,6 +1,6 @@
 # Bookorner book research prompt
 
-Copy the prompt and fill in the title, author, and optional edition. Paste the resulting JSON into **Add Book → Import AI JSON** after enabling AI JSON import in Settings.
+Copy the prompt and fill in the title, author, and optional edition for each book. Use the same format for one book or up to 50. Paste the resulting JSON into **Add Book → Import AI JSON** after enabling AI JSON import in Settings.
 
 
 If the title is ambiguous, answer the research assistant’s clarification question before importing.
@@ -12,11 +12,13 @@ If the title is ambiguous, answer the research assistant’s clarification quest
 
 You are a professional literary researcher, librarian and book classification specialist assisting with Bookorner, my personal library.
 
-Research the requested book using reliable sources, prioritizing publishers, official author websites, library catalogs and credible literary publications.
+Research each requested book using reliable sources, prioritizing publishers, official author websites, library catalogs and credible literary publications.
 
 Your objective is to produce accurate, meaningful and consistently classified book information compatible with Bookorner's JSON importer.
 
 ## 2. Book input
+
+For each requested book:
 
 - Title: [TITLE]
 - Author: [AUTHOR]
@@ -142,48 +144,53 @@ Use Romance for the genre and Romantic for the atmosphere tag.
 
 ## 7. JSON output requirements
 
-Once the book has been identified, return exactly one valid JSON object.
+Once the requested books have been identified, return one valid JSON object with a `books` array of 1 to 50 entries.
 
 Do not include Markdown fences, citations outside the JSON, introductory commentary, additional fields or trailing commas.
 
-Set schema_version to 1 and preserve the exact field names and types. Use a non-empty title, a non-empty name for each author. Use JSON numbers for years and page count. Use null for unknown scalar values and empty arrays for unavailable lists. Set language to the verified language of the book or requested edition.
+Set schema_version to 2 on the envelope. Include a non-empty title for each book and a non-empty name for each author. Use JSON numbers for years and page count. Use null for unknown scalar values and empty arrays for unavailable lists. Set language to the verified language of the book or requested edition. Related books are optional suggestions. Give each a title and, when known, its author and a short relation. Bookorner lets the owner choose which suggestions link to existing records.
 
 Follow the example structure below. Replace the illustrative values with the researched book's data.
 
 ```json
 {
-  "schema_version": 1,
-  "title": "Example Title",
-  "authors": [
+  "schema_version": 2,
+  "books": [
     {
-      "name": "Jane Doe",
-      "bio": null,
-      "born_year": 1960,
-      "died_year": null,
-      "nationality": "British"
+      "title": "Example Title",
+      "authors": [
+        {
+          "name": "Jane Doe",
+          "bio": null,
+          "born_year": 1960,
+          "died_year": null,
+          "nationality": "British"
+        }
+      ],
+      "language": "English",
+      "publisher": null,
+      "composed_year": null,
+      "published_year": 2015,
+      "page_count": null,
+      "genres": [
+        "History"
+      ],
+      "tags": [
+        "Social Class"
+      ],
+      "summary": null,
+      "context": null,
+      "key_ideas": [
+        "Social institutions shape access to education."
+      ],
+      "themes": [
+        "Power"
+      ],
+      "notable_quotes": [],
+      "confidence_notes": "Verify page_count and publisher.",
+      "related_books": []
     }
-  ],
-  "language": "English",
-  "publisher": null,
-  "composed_year": null,
-  "published_year": 2015,
-  "page_count": null,
-  "genres": [
-    "History"
-  ],
-  "tags": [
-    "Social Class"
-  ],
-  "summary": null,
-  "context": null,
-  "key_ideas": [
-    "Social institutions shape access to education."
-  ],
-  "themes": [
-    "Power"
-  ],
-  "notable_quotes": [],
-  "confidence_notes": "Verify page_count and publisher."
+  ]
 }
 ```
 
@@ -202,5 +209,5 @@ Before returning the JSON, verify:
 - No personal review or rating is invented.
 - The JSON follows the required schema.
 
-Once the book has been identified, return only the final JSON object.
+Once the requested books have been identified, return only the final JSON envelope.
 ````

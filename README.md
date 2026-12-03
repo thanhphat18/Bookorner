@@ -14,3 +14,11 @@ Start with the [project instructions](AGENTS.md) and the [architecture and folde
 ## Recommended IDE Setup
 
 - [VS Code](https://code.visualstudio.com/) + [Tauri](https://marketplace.visualstudio.com/items?itemName=tauri-apps.tauri-vscode) + [rust-analyzer](https://marketplace.visualstudio.com/items?itemName=rust-lang.rust-analyzer)
+
+
+## JSON import
+
+Enable AI JSON import in Settings, then choose **Import AI JSON** from Add Book.
+Version 2 accepts a `books` array with one to 50 entries. Version 1 single-book JSON remains supported, including legacy metadata.
+Review each selected entry, resolve author identities, and confirm any duplicate editions, quotes, or related-book links before saving.
+Use **Save selected books** to save the selection together. See [the research prompt](BOOK_RESEARCH_PROMPT.md) for the authoring format.

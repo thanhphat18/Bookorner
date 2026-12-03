@@ -71,7 +71,8 @@ fn restores_wal_database_and_covers_on_fresh_start_and_keeps_only_five_routine_z
                  INSERT INTO reading_positions VALUES (1, 84, '2026-12-02T17:00:00Z');
                  INSERT INTO reading_sessions VALUES ('session', 1, '2026-12-02T17:00:00Z', '2026-12-02T17:25:00Z', 1500, 70, 84);
                  INSERT INTO reading_session_days VALUES ('session', '2026-12-03', 1500);
-                 UPDATE books SET composed_year = -420, published_year = 2020, edition_year_confirmed = 1 WHERE id = 1;"
+                 UPDATE books SET composed_year = -420, published_year = 2020, edition_year_confirmed = 1 WHERE id = 1;
+                 INSERT INTO import_receipts VALUES ('fixture-request', 'fixture-hash', 2, 1);"
             ).execute(&pool).await.unwrap();
             assert!(root.join("bookorner.db-wal").metadata().unwrap().len() > 0);
             let migration = root.join("backups/bookorner-before-003-123456-A12345.db");
@@ -99,7 +100,7 @@ fn restores_wal_database_and_covers_on_fresh_start_and_keeps_only_five_routine_z
                 .execute(&pool)
                 .await
                 .unwrap();
-            sqlx::raw_sql("DELETE FROM reading_sessions; DELETE FROM reading_positions;")
+            sqlx::raw_sql("DELETE FROM reading_sessions; DELETE FROM reading_positions; DELETE FROM import_receipts;")
                 .execute(&pool)
                 .await
                 .unwrap();
@@ -150,6 +151,13 @@ fn restores_wal_database_and_covers_on_fresh_start_and_keeps_only_five_routine_z
         .await
         .unwrap();
         assert_eq!(years, (-420, 2020, true));
+        let receipt: (i64, i64) = sqlx::query_as(
+            "SELECT created, skipped FROM import_receipts WHERE id='fixture-request'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(receipt, (2, 1));
         let restored_activity: (i64, i64, String, i64) = sqlx::query_as(
             "SELECT current_page, end_page, activity_date, reading_session_days.focus_seconds
              FROM reading_positions
@@ -486,7 +494,7 @@ fn restores_verified_version_two_backup_and_upgrades_it_on_restart() {
             "SELECT content, relation, (SELECT MAX(version) FROM _sqlx_migrations),
                 (SELECT count(*) FROM reading_positions) FROM notes JOIN book_links USING (book_id)"
         ).fetch_one(&pool).await.unwrap();
-        assert_eq!(survived, ("Old quote".into(), "sequel".into(), 5, 0));
+        assert_eq!(survived, ("Old quote".into(), "sequel".into(), 6, 0));
         assert_eq!(
             backups(root)
                 .iter()
@@ -536,6 +544,11 @@ fn upgrades_existing_version_four_data_and_restores_its_zip_without_data_loss() 
     upgrade_and_restore(4);
 }
 
+#[test]
+fn upgrades_existing_version_five_data_and_restores_its_zip_without_data_loss() {
+    upgrade_and_restore(5);
+}
+
 fn upgrade_and_restore(version: usize) {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path().join(format!("v{version:03}"));
@@ -577,7 +590,7 @@ fn upgrade_and_restore(version: usize) {
              INSERT INTO reading_session_days VALUES ('saved-session', '2026-12-03', 1500);
              INSERT INTO reading_timer VALUES (1, 1, '{\"id\":\"pending-session\"}');"
         ).execute(&pool).await.unwrap();
-        if version == 4 {
+        if version >= 4 {
             sqlx::query(
                 "UPDATE books SET composed_year = -511, edition_year_confirmed = 1 WHERE id = 1",
             )
@@ -616,7 +629,7 @@ fn upgrade_and_restore(version: usize) {
                 .unwrap();
                 assert_eq!(
                     years,
-                    if version == 4 {
+                    if version >= 4 {
                         (1920, Some(-511), true)
                     } else {
                         (1920, None, false)
@@ -633,7 +646,7 @@ fn upgrade_and_restore(version: usize) {
                 .fetch_all(&pool)
                 .await
                 .unwrap();
-                assert_eq!(versions, [1, 2, 3, 4, 5]);
+                assert_eq!(versions, [1, 2, 3, 4, 5, 6]);
                 let integrity: String = sqlx::query_scalar("PRAGMA integrity_check")
                     .fetch_one(&pool)
                     .await

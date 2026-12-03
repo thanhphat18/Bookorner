@@ -4,10 +4,15 @@ import { AuthorLookup } from "./AuthorLookup";
 import type { BookImportDraft } from "../../application/adapters/BookImportAdapter";
 import type { ImportedBookDetails } from "../../application/ports/ImportedBookDetails";
 import { Author } from "../../domain/entities/Author";
-import type { AuthorSelection } from "../../domain/entities/AuthorSelection";
+import type { AuthorDetails, AuthorSelection } from "../../domain/entities/AuthorSelection";
 import { ValidationError } from "../../domain/errors/ValidationError";
 import type { NoteInput } from "../../domain/entities/Note";
 import type { ImportConfidenceField } from "../../lib/importConfidenceFields";
+
+export interface PendingImportAuthor {
+  readonly key: string;
+  readonly profile: AuthorDetails;
+}
 
 type ImportLabel = (label: string, ...fields: ImportConfidenceField[]) => ReactNode;
 
@@ -22,7 +27,9 @@ function lines(form: FormData, name: string): string[] {
   return text(form, name).split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
 }
 
-export function readImportFields(form: FormData, draft: BookImportDraft): {
+export function readImportFields(
+  form: FormData, draft: BookImportDraft, entryKey: number, pending: readonly PendingImportAuthor[] = [],
+): {
   readonly authorSelections: readonly AuthorSelection[];
   readonly details: ImportedBookDetails;
 } {
@@ -30,6 +37,11 @@ export function readImportFields(form: FormData, draft: BookImportDraft): {
     const choice = text(form, `import-author-${index}-choice`);
     if (choice === "skip") return [];
     if (!choice) throw new ValidationError(`Choose an identity or skip imported author “${author.name}”.`);
+    if (choice.startsWith("batch:")) {
+      const match = pending.find(({ key }) => key === choice.slice("batch:".length));
+      if (!match) throw new ValidationError("Choose the shared author again.");
+      return [{ kind: "new", batchKey: match.key, profile: match.profile }];
+    }
     if (choice !== "new") return [{ kind: "existing", id: Number(choice) }];
     const { name, bio, nationality, bornYear, diedYear } = Author.fromInput(1, {
       name: text(form, `import-author-${index}-name`),
@@ -38,7 +50,7 @@ export function readImportFields(form: FormData, draft: BookImportDraft): {
       bornYear: text(form, `import-author-${index}-born`),
       diedYear: text(form, `import-author-${index}-died`),
     });
-    return [{ kind: "new", profile: { name, bio, nationality, bornYear, diedYear } }];
+    return [{ kind: "new", batchKey: `${entryKey}-${index}`, profile: { name, bio, nationality, bornYear, diedYear } }];
   });
 
   const notes: NoteInput[] = [];
@@ -54,23 +66,30 @@ export function readImportFields(form: FormData, draft: BookImportDraft): {
       genres: lines(form, "import-genres"),
       tags: lines(form, "import-tags"),
       notes,
+      links: [],
     },
   };
 }
 
-function ImportedAuthorChoice({ author, index, authors, label }: {
+function ImportedAuthorChoice({ author, index, authors, label, pending, onChange }: {
   readonly author: BookImportDraft["authors"][number];
   readonly index: number;
   readonly authors: readonly AuthorSummary[];
   readonly label: ImportLabel;
+  readonly pending: readonly PendingImportAuthor[];
+  readonly onChange: () => void;
 }) {
-  const [choice, setChoice] = useState<AuthorSummary | "new" | "skip" | null>(null);
+  const [choice, setChoice] = useState<AuthorSummary | string | null>(null);
+  const choose = (value: AuthorSummary | string | null) => { setChoice(value); onChange(); };
   const [name, setName] = useState(author.name);
   const prefix = `import-author-${index}`;
   const existing = typeof choice === "object" && choice !== null ? choice.author : null;
   const profileFields = ["nationality", "bornYear", "diedYear", "bio"] as const;
-  const disagreements = existing ? profileFields.filter((field) =>
-    author[field] != null && existing[field] != null && author[field] !== existing[field]) : [];
+  const shared = typeof choice === "string" && choice.startsWith("batch:")
+    ? pending.find(({ key }) => key === choice.slice("batch:".length)) : undefined;
+  const adopted = existing ?? shared?.profile;
+  const disagreements = adopted ? profileFields.filter((field) =>
+    author[field] != null && adopted[field] != null && author[field] !== adopted[field]) : [];
   const captions = { nationality: "Nationality", bornYear: "Birth year", diedYear: "Death year", bio: "Biography" };
 
   return (
@@ -83,22 +102,31 @@ function ImportedAuthorChoice({ author, index, authors, label }: {
             <div key={field}><dt className="inline font-semibold">{captions[field]} </dt><dd className="inline wrap-break-word">{author[field]}</dd></div>
           ))}
         </dl>
-        <AuthorLookup authors={authors} initialQuery={author.name} onPick={setChoice} />
+        <AuthorLookup authors={authors} initialQuery={author.name} onPick={choose} />
       </>}
-      {existing && <>
-        <p>Use {existing.name} (#{existing.id}) and keep the saved profile.</p>
+      {choice === null && pending.length > 0 && <label className={block}>Reuse a new author from this batch
+        <select className={control} value="" onChange={(event) => choose(event.target.value)}>
+          <option value="" disabled>Choose a reviewed identity</option>
+          {pending.map(({ key, profile }) => <option key={key} value={`batch:${key}`}>
+            {profile.name} · entry {Number(key.split("-")[0]) + 1}{profile.nationality ? ` · ${profile.nationality}` : ""}
+          </option>)}
+        </select>
+      </label>}
+      {adopted && <>
+        <p>{existing ? `Use ${existing.name} (#${existing.id}) and keep the saved profile.`
+          : `Reuse ${adopted.name} from the reviewed batch.`}</p>
         {disagreements.length > 0 && <dl className="text-sm">
           {disagreements.map((field) => <div key={field}><dt className="font-semibold">{captions[field]} differs</dt>
             <dd className="wrap-break-word">Imported: {author[field]}</dd>
-            <dd className="wrap-break-word">Saved: {existing[field]}</dd></div>)}
+            <dd className="wrap-break-word">Selected profile: {adopted[field]}</dd></div>)}
         </dl>}
       </>}
       {choice === "skip" && <p>This author will be skipped.</p>}
       {choice === null && <div className="flex flex-wrap gap-3">
-        <button type="button" className="state-action" onClick={() => setChoice("new")}>Create new author “{author.name}”</button>
-        <button type="button" className="state-action" onClick={() => setChoice("skip")}>Skip this author</button>
+        <button type="button" className="state-action" onClick={() => choose("new")}>Create new author “{author.name}”</button>
+        <button type="button" className="state-action" onClick={() => choose("skip")}>Skip this author</button>
       </div>}
-      {choice !== null && <button type="button" className="state-action" onClick={() => setChoice(null)}>Change author choice</button>}
+      {choice !== null && <button type="button" className="state-action" onClick={() => choose(null)}>Change author choice</button>}
       <div hidden={choice !== "new"} className="grid gap-3 sm:grid-cols-2">
         <label className={block}>{label("Name", "authors")}
           <input className={control} name={`${prefix}-name`} value={name} onChange={(event) => setName(event.target.value)} />
@@ -120,15 +148,16 @@ function ImportedAuthorChoice({ author, index, authors, label }: {
   );
 }
 
-export function ImportedAuthors({ draft, label, authors }: {
+export function ImportedAuthors({ draft, label, authors, pending, onChange }: {
   readonly draft: BookImportDraft; readonly label: ImportLabel; readonly authors: readonly AuthorSummary[];
+  readonly pending: readonly PendingImportAuthor[]; readonly onChange: () => void;
 }) {
   if (!draft.authors.length) return null;
   return (
     <fieldset className="space-y-3 sm:col-span-2">
       <legend className="font-medium">{label("Imported authors", "authors")}</legend>
       {draft.authors.map((author, index) => (
-        <ImportedAuthorChoice key={index} author={author} index={index} authors={authors} label={label} />
+        <ImportedAuthorChoice key={index} author={author} index={index} authors={authors} label={label} pending={pending} onChange={onChange} />
       ))}
     </fieldset>
   );

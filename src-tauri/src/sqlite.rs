@@ -2,7 +2,7 @@ pub(crate) mod author_write;
 mod book_authors;
 pub(crate) mod book_write;
 pub(crate) mod cover_write;
-mod import_write;
+pub(crate) mod import_write;
 pub(crate) mod maintenance;
 pub(crate) mod reading_write;
 pub(crate) mod tag_write;
@@ -73,6 +73,15 @@ fn app_migrator() -> Migrator {
             MigrationType::ReversibleUp,
             SqlStr::from_static(include_str!(
                 "../../src/infrastructure/sqlite/migrations/005_author_identity.sql"
+            )),
+            false,
+        ),
+        Migration::new(
+            6,
+            "import_receipts".into(),
+            MigrationType::ReversibleUp,
+            SqlStr::from_static(include_str!(
+                "../../src/infrastructure/sqlite/migrations/006_import_receipts.sql"
             )),
             false,
         ),

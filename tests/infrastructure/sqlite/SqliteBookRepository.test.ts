@@ -7,7 +7,7 @@ function setup() {
   const database = { select: vi.fn() };
   const write = vi.fn();
   const remove = vi.fn();
-  return { database, write, remove, repository: new SqliteBookRepository(database, write, remove, vi.fn()) };
+  return { database, write, remove, repository: new SqliteBookRepository(database, write, remove, { receipt: vi.fn(), review: vi.fn(), save: vi.fn() }) };
 }
 
 const identity = { id: 7, createdAt: "2026-12-02", updatedAt: "2026-12-02" };

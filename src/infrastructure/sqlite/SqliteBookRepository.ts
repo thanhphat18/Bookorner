@@ -1,5 +1,5 @@
-import type { BookImportRepository } from "../../application/ports/BookImportRepository";
-import type { ImportDuplicate, ImportedBookDetails, ImportResult } from "../../application/ports/ImportedBookDetails";
+import type { BookImportRepository, ImportBatchPayload } from "../../application/ports/BookImportRepository";
+import type { ImportResult, ImportReview } from "../../application/ports/ImportedBookDetails";
 import type { CoverChange } from "../../application/ports/CoverStorage";
 import type { BookRepository } from "../../application/ports/BookRepository";
 import { Book, type BookDetails, type BookIdentity } from "../../domain/entities/Book";
@@ -14,10 +14,6 @@ type SavedBook = BookIdentity & Pick<BookDetails, "coverPath"> & {
   readonly authors: readonly { readonly id: number; readonly name: string }[];
 };
 type SaveBook = (id: number | null, details: BookDetails, coverChange?: CoverChange) => Promise<SavedBook | null>;
-type SaveImport = (
-  details: BookDetails, imported: ImportedBookDetails, coverChange: CoverChange | undefined,
-  acknowledgedIds: readonly number[],
-) => Promise<SavedBook | { duplicates: ImportDuplicate[] } | null>;
 type DeleteBook = (id: number) => Promise<boolean>;
 
 const selectBooks = `SELECT books.id, books.created_at AS "createdAt", books.updated_at AS "updatedAt",
@@ -74,7 +70,11 @@ export class SqliteBookRepository implements BookRepository, BookImportRepositor
     private readonly database: Pick<Database, "select">,
     private readonly saveBook: SaveBook,
     private readonly deleteBook: DeleteBook,
-    private readonly saveImport: SaveImport,
+    private readonly importCommands: {
+      readonly receipt: (requestId: string) => Promise<Extract<ImportResult, { kind: "saved" }> | null>;
+      readonly review: (payload: ImportBatchPayload) => Promise<readonly ImportReview[]>;
+      readonly save: (requestId: string, payload: ImportBatchPayload) => Promise<ImportResult>;
+    },
   ) {}
 
   async list(): Promise<readonly Book[]> {
@@ -93,16 +93,16 @@ export class SqliteBookRepository implements BookRepository, BookImportRepositor
     return saved;
   }
 
-  async insertImported(
-    book: Book, imported: ImportedBookDetails, cover: CoverChange | undefined, acknowledgedIds: readonly number[],
-  ): Promise<ImportResult> {
-    try {
-      const result = await this.saveImport(book.details, imported, cover, acknowledgedIds);
-      if (result === null) throw new Error("SQLite did not return the imported book.");
-      return "duplicates" in result ? { kind: "duplicates", matches: result.duplicates } : { kind: "saved" };
-    } catch (cause) {
-      throw new StorageError("Could not save this book.", cause);
-    }
+  importReceipt(requestId: string): Promise<Extract<ImportResult, { kind: "saved" }> | null> {
+    return this.importCommands.receipt(requestId);
+  }
+
+  reviewImport(payload: ImportBatchPayload): Promise<readonly ImportReview[]> {
+    return this.importCommands.review(payload);
+  }
+
+  saveImport(requestId: string, payload: ImportBatchPayload): Promise<ImportResult> {
+    return this.importCommands.save(requestId, payload);
   }
 
   update(id: number, book: Book, coverChange?: CoverChange): Promise<Book | null> {

@@ -17,18 +17,22 @@ const authorSchema = z.strictObject({
   { path: ["died_year"], message: "Death year must be on or after birth year." },
 );
 
-export const bookImportSchema = z.strictObject({
-  schema_version: z.literal(1, { error: "Use schema version 1." }),
+export const maxImportBooks = 50;
+
+export const relatedBookSchema = z.strictObject({
   title: requiredText,
-  subtitle: unknownText,
+  author: unknownText,
+  relation: unknownText,
+});
+
+const common = {
+  title: requiredText,
   authors: list(authorSchema),
   language: unknownText,
   publisher: unknownText,
   published_year: unknownYear,
   composed_year: unknownYear,
   page_count: z.number().int().positive().nullish(),
-  isbn: unknownText,
-  series: z.strictObject({ name: unknownText, number: z.number().nonnegative().nullish() }).nullish(),
   genres: list(requiredText),
   tags: list(requiredText),
   summary: unknownText,
@@ -36,9 +40,24 @@ export const bookImportSchema = z.strictObject({
   key_ideas: list(requiredText),
   themes: list(requiredText),
   notable_quotes: list(requiredText),
-  // Older research JSON may include this field. Its contents are unused.
-  related_books: z.unknown().optional(),
   confidence_notes: unknownText,
+};
+
+export const legacyBookImportSchema = z.strictObject({
+  ...common,
+  schema_version: z.literal(1),
+  subtitle: unknownText,
+  isbn: unknownText,
+  series: z.strictObject({ name: unknownText, number: z.number().nonnegative().nullish() }).nullish(),
+  related_books: z.unknown().optional(),
 });
 
-export type BookImportJson = z.infer<typeof bookImportSchema>;
+export const batchBookImportSchema = z.strictObject({
+  ...common,
+  related_books: list(relatedBookSchema),
+});
+
+export const batchEnvelopeSchema = z.strictObject({
+  schema_version: z.literal(2),
+  books: z.array(z.unknown()).min(1, "Include at least one book.").max(maxImportBooks, "Import at most 50 books."),
+});

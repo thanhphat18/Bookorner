@@ -57,6 +57,7 @@ function App({ library, books, bookImport, authors, notes, reading, reviews, tag
   const [durations, setDurations] = useState(() => loadPomodoroPreferences(window.localStorage));
   const [shortcuts, setShortcuts] = useState(() => loadCapturePreferences(window.localStorage));
   const [restoring, setRestoring] = useState(false);
+  const [importPending, setImportPending] = useState(false);
   const [page, setPage] = useState<BookPage>({ kind: "library" });
   const [view, setView] = useState<LibraryView>("grid");
   const [search, setSearch] = useState("");
@@ -165,7 +166,8 @@ function App({ library, books, bookImport, authors, notes, reading, reviews, tag
           authorService={authors}
           bookId={page.id}
           importService={importEnabled && page.id === null ? bookImport : undefined}
-          onOpenExisting={(id) => setPage({ kind: "board", id })}
+          library={library}
+          onImportPending={setImportPending}
           onClose={() => setPage((current) => {
             if (current !== page) return current;
             if (page.id !== null && page.returnTo === "reading") {
@@ -202,7 +204,7 @@ function App({ library, books, bookImport, authors, notes, reading, reviews, tag
       <div className="mx-auto max-w-7xl sm:grid sm:min-h-screen sm:grid-cols-[11rem_minmax(0,1fr)]">
         <aside className="border-b border-slate-200 bg-white px-3 py-4 sm:border-r sm:border-b-0 sm:px-4 sm:py-7 dark:border-slate-800 dark:bg-slate-900">
           <h1 className="mb-4 px-3 text-xl font-semibold tracking-tight text-indigo-800 dark:text-indigo-200">Bookorner</h1>
-          <AppNavigation active={active} onNavigate={navigate} statsEnabled={statsEnabled} disabled={restoring}
+          <AppNavigation active={active} onNavigate={navigate} statsEnabled={statsEnabled} disabled={restoring || importPending}
             newBookShortcut={canOpenNewBook} />
         </aside>
         <main className="min-w-0 px-4 py-6 sm:px-7 sm:py-8 lg:px-10">{renderPage()}</main>
