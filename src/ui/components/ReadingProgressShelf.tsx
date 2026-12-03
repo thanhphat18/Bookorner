@@ -6,12 +6,14 @@ import { BookCover } from "./BookCover";
 import { ReadingActivityCalendar } from "./ReadingActivityCalendar";
 import { ReadingProgressValue } from "./ReadingProgressValue";
 
-export function ReadingProgressShelf({ reading, covers, onRead, onEdit, onPick }: {
+export function ReadingProgressShelf({ reading, covers, onRead, onEdit, onPick, showProgress, readingRevision }: {
   readonly reading: ReadingService;
   readonly covers: CoverService;
   readonly onRead: (bookId: number) => void;
   readonly onEdit: (bookId: number) => void;
   readonly onPick: () => void;
+  readonly showProgress: boolean;
+  readonly readingRevision: number;
 }) {
   const [books, setBooks] = useState<readonly ReadingBook[] | null>(null);
   const [error, setError] = useState(false);
@@ -20,11 +22,11 @@ export function ReadingProgressShelf({ reading, covers, onRead, onEdit, onPick }
   useEffect(() => {
     let active = true;
     reading.listReading().then(
-      (saved) => { if (active) setBooks(saved); },
+      (saved) => { if (active) { setBooks(saved); setError(false); } },
       () => { if (active) setError(true); },
     );
     return () => { active = false; };
-  }, [reading, attempt]);
+  }, [reading, attempt, readingRevision]);
 
   return (
     <section aria-labelledby="reading-progress-heading" className="my-6 space-y-4">
@@ -45,7 +47,8 @@ export function ReadingProgressShelf({ reading, covers, onRead, onEdit, onPick }
               <BookCover service={covers} path={book.coverPath} title={book.title} size="compact" />
               <div className="min-w-0 flex-1 space-y-2">
                 <h4 className="wrap-break-word font-semibold">{book.title}</h4>
-                <ReadingProgressValue page={book.currentPage} total={book.pageCount} onEdit={() => onEdit(book.id)} />
+                <ReadingProgressValue page={book.currentPage} total={book.pageCount} showProgress={showProgress}
+                  bookTitle={book.title} onEdit={() => onEdit(book.id)} />
                 <button type="button" aria-label={`Continue reading ${book.title}`}
                   className="rounded-lg bg-indigo-700 px-3 py-2 text-sm font-semibold text-white hover:bg-indigo-800"
                   onClick={() => onRead(book.id)}>Continue Reading</button>
@@ -54,7 +57,7 @@ export function ReadingProgressShelf({ reading, covers, onRead, onEdit, onPick }
           ))}
         </ul>
       )}
-      <ReadingActivityCalendar reading={reading} />
+      <ReadingActivityCalendar reading={reading} revision={readingRevision} />
     </section>
   );
 }

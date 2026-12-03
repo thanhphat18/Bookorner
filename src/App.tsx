@@ -50,6 +50,7 @@ type BookPage =
 
 const importPreference = "bookorner.ai-import.enabled";
 const statsPreference = "bookorner.reading-stats.enabled";
+const libraryProgressPreference = "bookorner.library.reading-progress.visible";
 
 function App({ library, books, bookImport, authors, notes, reading, reviews, tags, covers, maintenance, stats }: AppProps) {
   const [importEnabled, setImportEnabled] = useState(() => window.localStorage.getItem(importPreference) === "true");
@@ -60,6 +61,10 @@ function App({ library, books, bookImport, authors, notes, reading, reviews, tag
   const [importPending, setImportPending] = useState(false);
   const [page, setPage] = useState<BookPage>({ kind: "library" });
   const [view, setView] = useState<LibraryView>("grid");
+  const [libraryPage, setLibraryPage] = useState(1);
+  const [showLibraryProgress, setShowLibraryProgress] = useState(() =>
+    window.localStorage.getItem(libraryProgressPreference) !== "false");
+  const [readingRevision, setReadingRevision] = useState(0);
   const [search, setSearch] = useState("");
   const [filters, setFilters] = useState<BookFilters>({});
   const [sort, setSort] = useState(defaultLibrarySort);
@@ -103,6 +108,12 @@ function App({ library, books, bookImport, authors, notes, reading, reviews, tag
     setStatsEnabled(enabled);
   }
 
+  function toggleLibraryProgress() {
+    const visible = !showLibraryProgress;
+    window.localStorage.setItem(libraryProgressPreference, String(visible));
+    setShowLibraryProgress(visible);
+  }
+
   function navigate(destination: NavigationDestination) {
     if (destination === page.kind ||
         (destination === "add" && page.kind === "editor" && page.id === null)) return;
@@ -141,6 +152,7 @@ function App({ library, books, bookImport, authors, notes, reading, reviews, tag
         return <Suspense fallback={<p role="status" className="page-state">Opening Reading Mode…</p>}><ReadingModePage
           key={page.id} bookId={page.id} books={books} reading={reading} notes={notes} shortcuts={shortcuts}
           fromLibrary={page.fromLibrary} durations={durations}
+          onProgressSaved={() => setReadingRevision((previous) => previous + 1)}
           onOpenBook={(id) => setPage({ kind: "reading", id, fromLibrary: true })}
           onBack={() => setPage(page.fromLibrary ? { kind: "library" } : { kind: "board", id: page.id })}
           onEdit={() => setPage({ kind: "editor", id: page.id, returnTo: "reading", fromLibrary: page.fromLibrary })}
@@ -149,6 +161,8 @@ function App({ library, books, bookImport, authors, notes, reading, reviews, tag
         return <Suspense fallback={<p role="status" className="page-state">Opening book…</p>}><BookBoardPage
           key={page.id}
           service={books}
+          reading={reading}
+          readingRevision={readingRevision}
           covers={covers}
           notes={notes} reviews={reviews} tags={tags}
           bookId={page.id}
@@ -185,11 +199,21 @@ function App({ library, books, bookImport, authors, notes, reading, reviews, tag
           covers={covers}
           view={view}
           search={search}
-          onSearch={setSearch}
+          onSearch={(value) => { if (value !== search) { setSearch(value); setLibraryPage(1); } }}
           filters={filters}
-          onFilters={setFilters}
+          onFilters={(value) => { setFilters(value); setLibraryPage(1); }}
           sort={sort}
-          onSort={setSort}
+          onSort={(value) => {
+            if (value.key !== sort.key || value.direction !== sort.direction) {
+              setSort(value);
+              setLibraryPage(1);
+            }
+          }}
+          requestedPage={libraryPage}
+          onPageChange={setLibraryPage}
+          showProgress={showLibraryProgress}
+          onToggleProgress={toggleLibraryProgress}
+          readingRevision={readingRevision}
           onViewChange={setView}
           onAdd={() => setPage({ kind: "editor", id: null })}
           onOpen={(id) => setPage({ kind: "board", id })}

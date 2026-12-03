@@ -18,6 +18,10 @@ export class ReadingService {
     return this.repository.activity(date);
   }
 
+  position(bookId: number) {
+    return this.repository.position(bookId);
+  }
+
   open(bookId: number) {
     return this.repository.open(bookId, new Date().toISOString());
   }

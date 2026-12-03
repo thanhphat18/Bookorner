@@ -46,11 +46,15 @@ export class SqliteReadingRepository implements ReadingRepository {
       ON CONFLICT(book_id) DO UPDATE SET last_opened_at =
         MAX(COALESCE(reading_positions.last_opened_at, excluded.last_opened_at), excluded.last_opened_at)
     `, [bookId, openedAt]);
+    return this.position(bookId);
+  }
+
+  async position(bookId: number): Promise<ReadingPosition> {
     const [position] = await this.database.select<ReadingPosition>(`
       SELECT current_page AS currentPage, last_opened_at AS lastOpenedAt
       FROM reading_positions WHERE book_id = $1
     `, [bookId]);
-    return position;
+    return position ?? { currentPage: null, lastOpenedAt: null };
   }
 
   async timer(): Promise<StoredReadingTimer | null> {

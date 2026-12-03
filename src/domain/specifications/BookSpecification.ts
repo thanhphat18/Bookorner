@@ -6,7 +6,7 @@ export interface BookFilters {
   readonly genre?: number;
   readonly tag?: number;
   readonly rating?: number;
-  readonly year?: number;
+  readonly composedYear?: number | "unknown";
   readonly format?: NonNullable<BookDetails["format"]>;
   readonly source?: NonNullable<BookDetails["sourceType"]>;
 }

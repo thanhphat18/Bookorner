@@ -21,12 +21,13 @@ interface Props {
   readonly fromLibrary: boolean;
   readonly onBack: () => void;
   readonly onEdit: () => void;
+  readonly onProgressSaved: () => void;
 }
 
 const panel = "rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900";
 const primary = "rounded-lg bg-indigo-700 px-3 py-2 font-semibold text-white enabled:hover:bg-indigo-800 disabled:opacity-50";
 
-export default function ReadingModePage({ books, reading, notes, bookId, shortcuts, durations, fromLibrary, onBack, onEdit, onOpenBook }: Props) {
+export default function ReadingModePage({ books, reading, notes, bookId, shortcuts, durations, fromLibrary, onBack, onEdit, onOpenBook, onProgressSaved }: Props) {
   const back = useRef<HTMLButtonElement>(null);
   const [book, setBook] = useState<Book | null>(null);
   const [page, setPage] = useState<number | null>(null);
@@ -64,6 +65,7 @@ export default function ReadingModePage({ books, reading, notes, bookId, shortcu
       setPage(saved);
       setField(String(saved));
       setMessage(`Page ${saved} saved.`);
+      onProgressSaved();
     } catch (cause) {
       setError(cause instanceof ValidationError ? cause.message : "Could not save your page. Try again.");
     } finally {
@@ -117,9 +119,12 @@ export default function ReadingModePage({ books, reading, notes, bookId, shortcu
           {message && <p role="status" className="mt-2 text-sm">{message}</p>}
         </section>
         <ReadingTimerPanel reading={reading} bookId={bookId} title={book.details.title} page={page}
-          total={book.details.pageCount} durations={durations} onOpenBook={onOpenBook} onSavedPage={(saved) => {
-            setPage(saved);
-            setField(String(saved));
+          total={book.details.pageCount} durations={durations} onOpenBook={onOpenBook} onSessionSaved={(saved) => {
+            if (saved !== null) {
+              setPage(saved);
+              setField(String(saved));
+            }
+            onProgressSaved();
           }} />
         <section aria-labelledby="reading-captures-heading" className={panel}>
           <h3 id="reading-captures-heading" className="mb-3 font-semibold">Captures</h3>

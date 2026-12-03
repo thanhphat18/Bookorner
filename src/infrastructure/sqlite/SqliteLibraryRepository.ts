@@ -8,6 +8,8 @@ interface LibraryRow {
   readonly status: LibraryBook["status"];
   readonly cover_path: string | null;
   readonly rating: number | null;
+  readonly current_page: number | null;
+  readonly page_count: number | null;
   readonly author_name: string | null;
   readonly snippet?: string;
 }
@@ -30,6 +32,8 @@ export class SqliteLibraryRepository implements LibraryRepository {
           title: row.title,
           status: row.status,
           rating: row.rating,
+          currentPage: row.current_page,
+          pageCount: row.page_count,
           coverPath: row.cover_path,
           authorNames: [],
           ...(row.snippet === undefined ? {} : { snippet: row.snippet }),
@@ -44,20 +48,20 @@ export class SqliteLibraryRepository implements LibraryRepository {
   }
 
   async facetOptions(): Promise<LibraryFacetOptions> {
-    const rows = await this.database.select<{ kind: "genre" | "tag" | "year"; value: number; label: string | null }>(
+    const rows = await this.database.select<{ kind: "genre" | "tag" | "composedYear"; value: number; label: string | null }>(
       `SELECT tags.kind AS kind, tags.id AS value, tags.name AS label FROM tags
        UNION ALL
-       SELECT DISTINCT 'year', published_year, NULL FROM books WHERE published_year IS NOT NULL
+       SELECT DISTINCT 'composedYear', composed_year, NULL FROM books WHERE composed_year IS NOT NULL
        ORDER BY kind, label COLLATE NOCASE, value DESC`,
     );
     const genre = [];
     const tag = [];
-    const year = [];
+    const composedYear = [];
     for (const { kind, value, label } of rows) {
-      if (kind === "year") year.push(value);
+      if (kind === "composedYear") composedYear.push(value);
       if (kind === "genre" && label !== null) genre.push({ id: value, label });
       if (kind === "tag" && label !== null) tag.push({ id: value, label });
     }
-    return { genre, tag, year };
+    return { genre, tag, composedYear };
   }
 }

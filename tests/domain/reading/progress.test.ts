@@ -1,14 +1,19 @@
 import { expect, test } from "vitest";
 import { readPage, readingProgress } from "../../../src/domain/reading/progress";
 
-test("shows unset and unknown positions, calculates percentages and caps reduced totals", () => {
-  expect(readingProgress(null, 300)).toEqual({ percent: null, total: 300, needsCorrection: false });
-  for (const unknown of [null, 0, -1]) {
-    expect(readingProgress(84, unknown)).toEqual({ percent: null, total: null, needsCorrection: false });
+test("shares one display model for unset, unknown, final and out-of-range progress", () => {
+  expect(readingProgress(null, 210)).toMatchObject({ currentPage: null, percent: null, total: 210, needsCorrection: false });
+  for (const unknown of [null, 0, -1, 51.5]) {
+    expect(readingProgress(84, unknown)).toMatchObject({ currentPage: 84, percent: null, total: null, needsCorrection: false });
   }
-  expect(readingProgress(84, 300)).toEqual({ percent: 28, total: 300, needsCorrection: false });
+  expect(readingProgress(84, 210)).toMatchObject({ currentPage: 84, percent: 40, total: 210, needsCorrection: false });
+  expect(readingProgress(84, 300).percent).toBe(28);
   expect(readingProgress(299, 300).percent).toBe(99);
-  expect(readingProgress(84, 70)).toEqual({ percent: 100, total: 70, needsCorrection: true });
+  expect(readingProgress(210, 210).percent).toBe(100);
+  expect(readingProgress(84, 70)).toMatchObject({ currentPage: 84, percent: 100, total: 70, needsCorrection: true });
+  for (const invalid of [0, -2, 6.5, NaN]) {
+    expect(readingProgress(invalid, 210)).toMatchObject({ currentPage: null, percent: null, needsCorrection: true });
+  }
 });
 
 test("allows only whole positive positions within the known total", () => {

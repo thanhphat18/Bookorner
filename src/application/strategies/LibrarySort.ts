@@ -1,4 +1,4 @@
-export const librarySortKeys = ["title", "author", "dateAdded", "dateFinished", "rating", "year"] as const;
+export const librarySortKeys = ["title", "author", "dateAdded", "dateFinished", "rating", "composedYear", "status"] as const;
 
 export type LibrarySortKey = (typeof librarySortKeys)[number];
 export type SortDirection = "asc" | "desc";

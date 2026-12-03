@@ -9,6 +9,8 @@ export interface LibraryBook {
   readonly status: ReadingStatusValue;
   readonly coverPath: string | null;
   readonly rating: number | null;
+  readonly currentPage: number | null;
+  readonly pageCount: number | null;
   readonly snippet?: string;
 }
 
@@ -21,7 +23,7 @@ export interface LibraryQuery {
 export interface LibraryFacetOptions {
   readonly genre: readonly { readonly id: number; readonly label: string }[];
   readonly tag: readonly { readonly id: number; readonly label: string }[];
-  readonly year: readonly number[];
+  readonly composedYear: readonly number[];
 }
 
 export interface LibraryRepository {

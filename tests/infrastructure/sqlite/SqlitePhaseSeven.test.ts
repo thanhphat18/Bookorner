@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { expect, test } from "vitest";
 import type { LibraryBook } from "../../../src/application/ports/LibraryRepository";
+import { libraryPageWindow } from "../../../src/application/services/libraryPagination";
 import { LibraryService } from "../../../src/application/services/LibraryService";
 import type { LibrarySortKey } from "../../../src/application/strategies/LibrarySort";
 import { InvertedIndex } from "../../../src/domain/structures/InvertedIndex";
@@ -13,6 +14,8 @@ import { SqliteLibraryRepository } from "../../../src/infrastructure/sqlite/Sqli
 import { libraryQuery } from "../../../src/infrastructure/sqlite/libraryQuery";
 import initialSchema from "../../../src/infrastructure/sqlite/migrations/001_initial_schema.sql?raw";
 import searchMigration from "../../../src/infrastructure/sqlite/migrations/002_book_search.sql?raw";
+import readingMigration from "../../../src/infrastructure/sqlite/migrations/003_reading_mode.sql?raw";
+import bookYearsMigration from "../../../src/infrastructure/sqlite/migrations/004_book_years.sql?raw";
 
 function repository(db: DatabaseSync) {
   const select: Database["select"] = async <Row>(sql: string, parameters: unknown[] = []) =>
@@ -45,7 +48,7 @@ test("migration backfills all six fields and synchronizes edits, moves, cascades
 
     const db = new DatabaseSync(copyPath);
     try {
-      db.exec(`BEGIN; ${searchMigration} COMMIT;`);
+      db.exec(`BEGIN; ${searchMigration} ${readingMigration} COMMIT;`);
       const library = repository(db);
       const lookup = async (search: string) => ids(await library.list({ search }));
       for (const term of ["heliot", "archipel", "colonial", "illuminating", "sundial", "archipelago sundial"]) {
@@ -104,13 +107,13 @@ test("search, all seven facets and every sort strategy work through the library 
   const db = new DatabaseSync(":memory:");
   try {
     db.exec(initialSchema);
-    db.exec(searchMigration);
+    for (const migration of [searchMigration, readingMigration, bookYearsMigration]) db.exec(migration);
     db.exec(`
-      INSERT INTO books (id, title, status, rating, published_year, format, source_type, created_at, finished_on)
-        VALUES (1, 'Zebra', 'finished', 5, 2020, 'paper', 'library', '2025-01-03', '2025-02-01'),
-               (2, 'Bee', 'finished', 5, 2020, 'paper', 'library', '2025-01-01', '2025-02-02'),
-               (3, 'Aardvark', 'reading', 4, 2022, 'ebook', 'gift', '2025-01-02', NULL),
-               (4, 'No metadata', 'want_to_read', NULL, NULL, NULL, NULL, '2025-01-01', NULL);
+      INSERT INTO books (id, title, status, rating, published_year, composed_year, format, source_type, created_at, finished_on)
+        VALUES (1, 'Zebra', 'finished', 5, 2020, -480, 'paper', 'library', '2025-01-03', '2025-02-01'),
+               (2, 'Bee', 'finished', 5, 2020, -480, 'paper', 'library', '2025-01-01', '2025-02-02'),
+               (3, 'Aardvark', 'reading', 4, 2022, 1810, 'ebook', 'gift', '2025-01-02', NULL),
+               (4, 'No metadata', 'want_to_read', NULL, NULL, NULL, NULL, NULL, '2025-01-01', NULL);
       INSERT INTO authors (id, name) VALUES (1, 'Ada'), (2, 'Grace'), (3, 'Bert');
       INSERT INTO book_authors VALUES (1, 1), (1, 2), (2, 3);
       INSERT INTO tags (id, name, kind) VALUES (1, 'History', 'genre'), (2, 'Science', 'genre'), (3, 'Research', 'tag');
@@ -118,7 +121,7 @@ test("search, all seven facets and every sort strategy work through the library 
       INSERT INTO notes (book_id, content) VALUES (1, 'expedition'), (2, 'expedition'), (3, 'expedition');
     `);
     const service = new LibraryService(repository(db));
-    const filters = { status: "finished", genre: 1, tag: 3, rating: 5, year: 2020, format: "paper", source: "library" } as const;
+    const filters = { status: "finished", genre: 1, tag: 3, rating: 5, composedYear: -480, format: "paper", source: "library" } as const;
     expect(ids(await service.list({ search: "exped", filters, sort: { key: "title", direction: "asc" } }))).toEqual([1]);
     expect(ids(await service.list({ filters: { genre: 3 } }))).toEqual([]);
     expect(ids(await service.list({ filters: { genre: 2, status: "reading" } }))).toEqual([]);
@@ -127,18 +130,58 @@ test("search, all seven facets and every sort strategy work through the library 
     expect(await service.facetOptions()).toEqual({
       genre: [{ id: 1, label: "History" }, { id: 2, label: "Science" }],
       tag: [{ id: 3, label: "Research" }],
-      year: [2022, 2020],
+      composedYear: [1810, -480],
     });
 
     const sorted: Record<LibrarySortKey, number[]> = {
       title: [3, 2, 4, 1], author: [1, 2, 3, 4], dateAdded: [2, 4, 3, 1],
-      dateFinished: [1, 2, 3, 4], rating: [3, 1, 2, 4], year: [1, 2, 3, 4],
+      dateFinished: [1, 2, 3, 4], rating: [3, 1, 2, 4], composedYear: [1, 2, 3, 4], status: [3, 2, 1, 4],
     };
     for (const [key, expected] of Object.entries(sorted)) {
       expect(ids(await service.list({ sort: { key: key as LibrarySortKey, direction: "asc" } }))).toEqual(expected);
     }
+    expect(ids(await service.list({ filters: { composedYear: "unknown" } }))).toEqual([4]);
+    expect(ids(await service.list({ filters: { composedYear: 2020 } }))).toEqual([]);
+    expect(ids(await service.list({ sort: { key: "composedYear", direction: "desc" } }))).toEqual([3, 1, 2, 4]);
+    expect(ids(await service.list({ sort: { key: "status", direction: "desc" } }))).toEqual([3, 2, 1, 4]);
     expect(ids(await service.list({ search: "expedition", sort: { key: "dateFinished", direction: "desc" } }))).toEqual([2, 1, 3]);
     expect(ids(await service.list({ sort: { key: "dateAdded", direction: "desc" } }))).toEqual([1, 3, 4, 2]);
+  } finally {
+    db.close();
+  }
+});
+
+test("groups coauthors before paginating and orders all filtered results with stable status ties", async () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    for (const migration of [initialSchema, searchMigration, readingMigration, bookYearsMigration]) db.exec(migration);
+    const write = db.prepare("INSERT INTO books(id,title,status,page_count,composed_year) VALUES (?, ?, ?, 210, ?)");
+    const statuses = ["reading", "finished", "abandoned", "want_to_read"];
+    for (let id = 1; id <= 23; id++) {
+      write.run(id, "Matching title", statuses[(id - 1) % 4], id % 2 === 0 ? -480 : null);
+    }
+    db.exec(`
+      INSERT INTO authors VALUES (1, 'Ada', NULL, NULL, NULL, NULL), (2, 'Grace', NULL, NULL, NULL, NULL);
+      INSERT INTO book_authors VALUES (1,1), (1,2), (10,1), (10,2), (19,1), (19,2);
+      INSERT INTO reading_positions VALUES (1,84,NULL), (2,210,NULL);
+      INSERT INTO books (id,title,status) VALUES (24,'Other title','abandoned');
+    `);
+    const service = new LibraryService(repository(db));
+    const books = await service.list({ search: "matching", sort: { key: "status", direction: "desc" } });
+    const order = statuses.flatMap((_, group) =>
+      Array.from({ length: 23 }, (_, index) => index + 1).filter((id) => (id - 1) % 4 === group));
+    const slices = [1, 2, 3].map((page) => {
+      const { start, end } = libraryPageWindow(books.length, page);
+      return books.slice(start, end);
+    });
+    expect(slices.map((page) => page.length)).toEqual([9, 9, 5]);
+    expect(ids(slices.flat())).toEqual(order);
+    expect(books[0]).toMatchObject({ id: 1, authorNames: ["Ada", "Grace"], currentPage: 84, pageCount: 210 });
+    expect(books.find(({ id }) => id === 2)).toMatchObject({ currentPage: 210, pageCount: 210 });
+    expect(books.find(({ id }) => id === 3)).toMatchObject({ currentPage: null, pageCount: 210 });
+    const filtered = await service.list({ search: "matching", filters: { composedYear: -480 }, sort: {key: "status", direction: "asc"} });
+    expect(ids(filtered)).toEqual(order.filter((id) => id % 2 === 0));
+    expect(libraryPageWindow(filtered.length, 3)).toEqual({ page: 2, pageCount: 2, start: 9, end: 11 });
   } finally {
     db.close();
   }
@@ -158,7 +201,8 @@ test.runIf(process.env.BOOKORNER_BENCHMARK === "1")("benchmarks 1,000 generated 
     // A fresh benchmark schema keeps the timing independent of upgrade and backfill.
     db.exec(`
       PRAGMA journal_mode=WAL;
-      CREATE TABLE books(id INTEGER PRIMARY KEY, title TEXT, status TEXT, rating INTEGER, cover_path TEXT);
+      CREATE TABLE books(id INTEGER PRIMARY KEY, title TEXT, status TEXT, rating INTEGER, cover_path TEXT, page_count INTEGER);
+      CREATE TABLE reading_positions(book_id INTEGER PRIMARY KEY, current_page INTEGER);
       CREATE TABLE authors(id INTEGER PRIMARY KEY, name TEXT);
       CREATE TABLE book_authors(book_id INTEGER, author_id INTEGER, PRIMARY KEY(book_id, author_id));
       CREATE VIRTUAL TABLE book_search USING fts5(

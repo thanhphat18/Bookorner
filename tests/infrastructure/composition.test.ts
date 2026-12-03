@@ -12,14 +12,14 @@ test("wires book writes to the native transaction and library reads to the prelo
   vi.stubGlobal("window", {});
   const invoke = vi.fn()
     .mockReturnValueOnce({ id: book.id, createdAt: "2026-12-02", updatedAt: "2026-12-02", coverPath: null, authors: [] })
-    .mockReturnValueOnce([{ ...book, status: "want_to_read", rating: null, cover_path: null, author_name: null }]);
+    .mockReturnValueOnce([{ ...book, status: "want_to_read", rating: null, cover_path: null, author_name: null, current_page: null, page_count: null }]);
   mockIPC(invoke);
 
   await expect(createBookService().create({ title: book.title })).resolves.toMatchObject({
     identity: { id: book.id }, details: { title: book.title },
   });
   await expect(createLibraryService().list()).resolves.toEqual([
-    { ...book, status: "want_to_read", rating: null, coverPath: null, authorNames: [] },
+    { ...book, status: "want_to_read", rating: null, coverPath: null, authorNames: [], currentPage: null, pageCount: null },
   ]);
   expect(invoke).toHaveBeenNthCalledWith(1, "save_book", expect.objectContaining({
     id: null, details: expect.objectContaining({ title: book.title, authorNames: [] }),

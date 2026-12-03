@@ -23,7 +23,7 @@ function pages({ startPage, endPage }: ReadingActivity): string {
   return endPage !== null ? `Ended on page ${endPage}` : "";
 }
 
-export function ReadingActivityCalendar({ reading }: { readonly reading: ReadingService }) {
+export function ReadingActivityCalendar({ reading, revision }: { readonly reading: ReadingService; readonly revision: number }) {
   const [calendar] = useState(() => readingCalendar(new Date()));
   const [focusedDate, setFocusedDate] = useState(calendar.to);
   const [selected, setSelected] = useState(calendar.to);
@@ -42,7 +42,7 @@ export function ReadingActivityCalendar({ reading }: { readonly reading: Reading
       () => { if (active) setTotalsError(true); },
     );
     return () => { active = false; };
-  }, [from, to, reading, attempt]);
+  }, [from, to, reading, attempt, revision]);
 
   useEffect(() => {
     if (totals && scroll.current) scroll.current.scrollLeft = scroll.current.scrollWidth;
@@ -55,7 +55,7 @@ export function ReadingActivityCalendar({ reading }: { readonly reading: Reading
       () => { if (active) setDetailsError(true); },
     );
     return () => { active = false; };
-  }, [reading, selected, attempt]);
+  }, [reading, selected, attempt, revision]);
 
   function select(date: string) {
     if (date === selected) return;

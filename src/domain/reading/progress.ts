@@ -10,9 +10,17 @@ export function readPage(value: string, total: number | null): number {
 }
 
 export function readingProgress(page: number | null, total: number | null) {
-  const knownTotal = total !== null && total > 0 ? total : null;
-  const percent = page !== null && knownTotal !== null
-    ? Math.min(100, Math.floor(page / knownTotal * 100))
+  const knownTotal = total !== null && Number.isSafeInteger(total) && total > 0 ? total : null;
+  const currentPage = page !== null && Number.isSafeInteger(page) && page > 0 ? page : null;
+  const percent = currentPage !== null && knownTotal !== null
+    ? Math.min(100, Math.floor(currentPage * 100 / knownTotal))
     : null;
-  return { percent, total: knownTotal, needsCorrection: page !== null && knownTotal !== null && page > knownTotal };
+  const exceedsTotal = currentPage !== null && knownTotal !== null && currentPage > knownTotal;
+  return {
+    currentPage,
+    percent,
+    total: knownTotal,
+    exceedsTotal,
+    needsCorrection: exceedsTotal || (page !== null && currentPage === null),
+  };
 }

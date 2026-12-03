@@ -17,7 +17,7 @@ interface Props {
   readonly total: number | null;
   readonly durations: PomodoroPreferences;
   readonly onOpenBook: (id: number) => void;
-  readonly onSavedPage: (page: number) => void;
+  readonly onSessionSaved: (page: number | null) => void;
 }
 
 const primary = "rounded-lg bg-indigo-700 px-3 py-2 font-semibold text-white enabled:hover:bg-indigo-800 disabled:opacity-50";
@@ -36,7 +36,7 @@ function timeZone() {
   return Intl.DateTimeFormat().resolvedOptions().timeZone;
 }
 
-export function ReadingTimerPanel({ reading, bookId, title, page, total, durations, onOpenBook, onSavedPage }: Props) {
+export function ReadingTimerPanel({ reading, bookId, title, page, total, durations, onOpenBook, onSessionSaved }: Props) {
   const [stored, setStored] = useState<StoredReadingTimer | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState(false);
@@ -125,7 +125,7 @@ export function ReadingTimerPanel({ reading, bookId, title, page, total, duratio
       }
       const saved = await reading.saveSession(review, total);
       setStored(null);
-      if (saved !== null) onSavedPage(saved);
+      onSessionSaved(saved);
       setMessage("Reading session saved.");
     });
   }

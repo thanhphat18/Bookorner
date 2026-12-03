@@ -41,6 +41,7 @@ export interface ReadingRepository {
   listReading(): Promise<readonly ReadingBook[]>;
   dailyTotals(from: string, to: string): Promise<readonly ReadingDay[]>;
   activity(date: string): Promise<readonly ReadingActivity[]>;
+  position(bookId: number): Promise<ReadingPosition>;
   open(bookId: number, openedAt: string): Promise<ReadingPosition>;
   savePosition(bookId: number, page: number): Promise<void>;
   timer(): Promise<StoredReadingTimer | null>;

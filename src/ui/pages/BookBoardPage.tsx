@@ -3,6 +3,8 @@ import type { ReviewDraft } from "../../application/ports/ReviewRepository";
 import type { NoteService } from "../../application/services/NoteService";
 import type { ReviewService } from "../../application/services/ReviewService";
 import type { TagService } from "../../application/services/TagService";
+import type { ReadingService } from "../../application/services/ReadingService";
+import { ReadingProgressValue } from "../components/ReadingProgressValue";
 import type { BookService } from "../../application/services/BookService";
 import type { Book } from "../../domain/entities/Book";
 import { NotFoundError } from "../../domain/errors/NotFoundError";
@@ -27,6 +29,8 @@ type BoardTab = (typeof tabs)[number]["id"];
 interface BookBoardPageProps {
   readonly covers: CoverService;
   readonly service: BookService;
+  readonly reading: ReadingService;
+  readonly readingRevision: number;
   readonly notes: NoteService;
   readonly reviews: ReviewService;
   readonly tags: TagService;
@@ -49,11 +53,17 @@ function OverviewField({ title, text }: { readonly title: string; readonly text:
   );
 }
 
-export default function BookBoardPage({ service, covers, notes, reviews, tags, bookId, onBack, onRead, onEdit, onDelete, onDeleted }: BookBoardPageProps) {
+export default function BookBoardPage({ service, reading, readingRevision, covers, notes, reviews, tags, bookId, onBack, onRead, onEdit, onDelete, onDeleted }: BookBoardPageProps) {
   const back = useRef<HTMLButtonElement>(null);
   const [book, setBook] = useState<Book | null>(null);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
+  const [progressAttempt, setProgressAttempt] = useState(0);
+  const [position, setPosition] = useState<{
+    readonly bookId: number;
+    readonly page: number | null;
+    readonly error?: boolean;
+  }>();
   const [tab, setTab] = useState<BoardTab>("overview");
   const [opened, setOpened] = useState<ReadonlySet<BoardTab>>(() => new Set(["overview"]));
 
@@ -81,6 +91,17 @@ export default function BookBoardPage({ service, covers, notes, reviews, tags, b
     return () => { active = false; };
   }, [service, bookId, attempt]);
 
+  useEffect(() => {
+    let active = true;
+    reading.position(bookId).then(
+      ({ currentPage }) => { if (active) setPosition({ bookId, page: currentPage }); },
+      () => { if (active) setPosition({ bookId, page: null, error: true }); },
+    );
+    return () => { active = false; };
+  }, [bookId, reading, readingRevision, progressAttempt]);
+
+  const savedPosition = position?.bookId === bookId ? position : undefined;
+
   return (
     <section aria-label="Book Board">
       <button ref={back} type="button" onClick={onBack} className="mb-6 text-sm font-medium text-indigo-800 underline dark:text-indigo-200">
@@ -102,12 +123,28 @@ export default function BookBoardPage({ service, covers, notes, reviews, tags, b
               <h2 className="wrap-break-word text-3xl font-semibold tracking-tight">{book.details.title}</h2>
               <BookMetadata authorNames={book.details.authorNames} status={book.details.status} rating={book.details.rating} />
               <div className="mt-4 flex flex-wrap gap-2">
-                <button type="button" onClick={onRead} className="rounded-lg bg-indigo-700 px-3 py-2 text-sm font-semibold text-white">Open Reading Mode</button>
                 <button type="button" onClick={onEdit} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold dark:border-slate-700">Edit book</button>
                 <DeleteBookButton title={book.details.title} onDelete={onDelete} onDeleted={onDeleted} />
               </div>
             </div>
           </header>
+          <section aria-labelledby="board-progress-heading"
+            className="mt-4 space-y-2 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+              <h3 id="board-progress-heading" className="font-semibold">Reading progress</h3>
+              <button type="button" onClick={onRead} className="state-action mt-0">Resume reading</button>
+            </div>
+            {!savedPosition && <p role="status" className="text-sm">Loading reading progress…</p>}
+            {savedPosition?.error && <div className="text-sm">
+              <p role="alert">Could not load reading progress.</p>
+              <button type="button" className="state-action" onClick={() => {
+                setPosition(undefined);
+                setProgressAttempt((previous) => previous + 1);
+              }}>Retry progress</button>
+            </div>}
+            {savedPosition && !savedPosition.error && <ReadingProgressValue page={savedPosition.page}
+              total={book.details.pageCount} />}
+          </section>
           <div role="tablist" aria-label="Book sections" className="mt-7 flex flex-wrap gap-2 border-b border-slate-300 dark:border-slate-700">
             {tabs.map(({ id, label }, index) => (
               <button key={id} id={`book-tab-${id}`} type="button" role="tab" aria-selected={tab === id}

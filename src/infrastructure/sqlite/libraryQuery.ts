@@ -12,7 +12,7 @@ const fields: Record<keyof BookFilters, string> = {
   genre: tagCondition,
   tag: tagCondition,
   rating: "books.rating = ?",
-  year: "books.published_year = ?",
+  composedYear: "books.composed_year IS ?",
   format: "books.format = ?",
   source: "books.source_type = ?",
 };
@@ -34,7 +34,13 @@ const sortStrategies: Record<LibrarySortKey, OrderStrategy> = {
   dateAdded: orderBy("books.created_at"),
   dateFinished: orderBy("books.finished_on"),
   rating: orderBy("books.rating"),
-  year: orderBy("books.published_year"),
+  composedYear: orderBy("books.composed_year"),
+  status: () => `CASE books.status
+    WHEN 'reading' THEN 0
+    WHEN 'finished' THEN 1
+    WHEN 'abandoned' THEN 2
+    WHEN 'want_to_read' THEN 3
+    ELSE 4 END, books.title COLLATE NOCASE ASC`,
 };
 
 function bookOrder(sort: LibrarySort | undefined): string {
@@ -48,7 +54,7 @@ function bookOrder(sort: LibrarySort | undefined): string {
 export function libraryQuery({ search, specification, sort }: LibraryQuery = {}) {
   const terms = search?.normalize("NFC").match(/[\p{L}\p{N}\p{Co}][\p{L}\p{N}\p{Co}\p{M}]*/gu) ?? [];
   const conditions: string[] = [];
-  const parameters: (string | number)[] = [];
+  const parameters: (string | number | null)[] = [];
 
   if (terms.length > 0) {
     conditions.push("book_search MATCH ?");
@@ -58,7 +64,7 @@ export function libraryQuery({ search, specification, sort }: LibraryQuery = {})
 
   for (const { field, value } of specification?.criteria ?? []) {
     conditions.push(fields[field]);
-    parameters.push(value);
+    parameters.push(field === "composedYear" && value === "unknown" ? null : value);
     if (field === "genre" || field === "tag") parameters.push(field);
   }
 
@@ -69,9 +75,11 @@ export function libraryQuery({ search, specification, sort }: LibraryQuery = {})
   const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
 
   return {
-    sql: `SELECT books.id, books.title, books.status, books.rating, books.cover_path, authors.name AS author_name${matchColumns}
+    sql: `SELECT books.id, books.title, books.status, books.rating, books.cover_path, books.page_count,
+            reading_positions.current_page, authors.name AS author_name${matchColumns}
           FROM books
           ${searchJoin}
+          LEFT JOIN reading_positions ON reading_positions.book_id = books.id
           LEFT JOIN book_authors ON book_authors.book_id = books.id
           LEFT JOIN authors ON authors.id = book_authors.author_id
           ${where}
