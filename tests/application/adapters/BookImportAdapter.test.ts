@@ -49,18 +49,20 @@ test("uses edited form values and includes quotes only when individually selecte
   }));
   expect(draft).not.toHaveProperty("related");
   const form = new FormData();
+  expect(() => readImportFields(form, draft)).toThrow(/choose an identity/i);
+  form.set("import-author-0-choice", "new");
   form.set("import-author-0-name", "Doe, Jane");
   form.set("import-author-0-born", "1960");
-  form.set("import-other-authors", "Second Author\r\n\r\nThird Author");
   form.set("import-genres", "History");
   form.set("import-tags", " society\n memory ");
   form.set("import-idea", "Edited starter note");
   form.set("import-quote-1", "on");
   expect(importConfidenceFields(draft.confidenceNotes)).toEqual(new Set(["authors", "bornYear", "quotes"]));
   expect(readImportFields(form, draft)).toEqual({
-    authorNames: ["Doe, Jane", "Second Author", "Third Author"],
+    authorSelections: [{ kind: "new", profile: {
+      name: "Doe, Jane", bornYear: 1960, diedYear: null, bio: null, nationality: null,
+    } }],
     details: {
-      authors: [{ name: "Doe, Jane", bornYear: 1960, diedYear: null, bio: null, nationality: null }],
       genres: ["History"], tags: ["society", "memory"],
       notes: [
         { kind: "idea", content: "Edited starter note", page: null },
@@ -68,6 +70,10 @@ test("uses edited form values and includes quotes only when individually selecte
       ],
     },
   });
+  form.set("import-author-0-choice", "5");
+  expect(readImportFields(form, draft).authorSelections).toEqual([{ kind: "existing", id: 5 }]);
+  form.set("import-author-0-choice", "skip");
+  expect(readImportFields(form, draft).authorSelections).toEqual([]);
 });
 
 test("adapts both years and retains legacy metadata in version 1 imports", () => {

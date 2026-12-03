@@ -11,6 +11,7 @@ use crate::covers::{
     prepare_cover,
 };
 
+use super::book_authors::{self, AuthorSelection, LinkedAuthor};
 use super::cover_write::remove_released_cover;
 use super::database_pool;
 use super::import_write::{
@@ -19,13 +20,6 @@ use super::import_write::{
 
 const INSERT: &str = include_str!("../../../src/infrastructure/sqlite/book-queries/insert.sql");
 const UPDATE: &str = include_str!("../../../src/infrastructure/sqlite/book-queries/update.sql");
-const INSERT_AUTHORS: &str =
-    include_str!("../../../src/infrastructure/sqlite/book-queries/insert-authors.sql");
-const DELETE_LINKS: &str =
-    include_str!("../../../src/infrastructure/sqlite/book-queries/delete-author-links.sql");
-const INSERT_LINKS: &str =
-    include_str!("../../../src/infrastructure/sqlite/book-queries/insert-author-links.sql");
-
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct BookIdentity {
@@ -33,6 +27,7 @@ pub(crate) struct BookIdentity {
     created_at: String,
     updated_at: String,
     cover_path: Option<String>,
+    authors: Vec<LinkedAuthor>,
 }
 
 #[derive(Serialize)]
@@ -98,22 +93,28 @@ async fn save(
     change: Option<CoverUpdate<'_>>,
     imported: Option<ImportedBookDetails>,
 ) -> Result<Option<(SaveBookResult, Option<String>)>, CoverError> {
+    let selections: Option<Vec<AuthorSelection>> = details
+        .get("authorSelections")
+        .map(|value| serde_json::from_value(value.clone()))
+        .transpose()?;
+    if selections.is_none()
+        && details["authorNames"]
+            .as_array()
+            .is_some_and(|names| !names.is_empty())
+    {
+        return Err("Resolve each author before saving.".into());
+    }
     let json = details.to_string();
     let mut transaction = pool.begin_with("BEGIN IMMEDIATE").await?;
-    let mut names = Vec::new();
+    book_authors::check_existing(&mut transaction, selections.as_deref().unwrap_or_default())
+        .await?;
     if let Some(imported) = &imported {
-        names = details["authorNames"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .collect();
         // Check and insert under the same writer lock so the duplicate decision stays current.
         let duplicates = find_duplicates(
             &mut transaction,
             details["title"].as_str().unwrap_or_default(),
             details["isbn"].as_str(),
-            &names,
+            selections.as_deref().unwrap_or_default(),
         )
         .await?;
         if duplicates
@@ -146,22 +147,13 @@ async fn save(
         return Ok(None);
     };
 
-    if let Some(imported) = imported {
-        save_import_details(&mut transaction, id, &names, imported).await?;
+    let authors = if let Some(selections) = selections {
+        book_authors::replace_links(&mut transaction, id, selections).await?
     } else {
-        sqlx::query(INSERT_AUTHORS)
-            .bind(&json)
-            .execute(&mut *transaction)
-            .await?;
-        sqlx::query(DELETE_LINKS)
-            .bind(id)
-            .execute(&mut *transaction)
-            .await?;
-        sqlx::query(INSERT_LINKS)
-            .bind(&json)
-            .bind(id)
-            .execute(&mut *transaction)
-            .await?;
+        book_authors::read_links(&mut transaction, id).await?
+    };
+    if let Some(imported) = imported {
+        save_import_details(&mut transaction, id, imported).await?;
     }
     let mut released = None;
     if let Some((storage, root, cover)) = change {
@@ -190,6 +182,7 @@ async fn save(
             created_at,
             updated_at,
             cover_path,
+            authors,
         }),
         released,
     )))
@@ -249,30 +242,38 @@ mod tests {
         } else {
             "tauri://localhost"
         };
-        let submit =
-            |id: Value, title: &str| {
-                get_ipc_response(&webview, InvokeRequest {
+        let submit = |id: Value, title: &str, create_author: bool| {
+            get_ipc_response(&webview, InvokeRequest {
                 cmd: "save_book".into(),
                 callback: CallbackFn(0),
                 error: CallbackFn(1),
                 url: url.parse().unwrap(),
                 body: InvokeBody::Json(json!({
                     "id": id,
-                    "details": { "title": title, "status": "reading", "authorNames": ["Ada"] }
+                    "details": { "title": title, "status": "reading", "authorSelections": [if create_author {
+                        json!({"kind": "new", "profile": {"name": "Ada"}})
+                    } else { json!({"kind": "existing", "id": 1}) }] }
                 })),
                 headers: Default::default(),
                 invoke_key: INVOKE_KEY.into(),
             }).unwrap().deserialize::<Value>().unwrap()
-            };
+        };
 
         let ids: Vec<i64> = (1..=10)
             .map(|number| {
-                let saved = submit(Value::Null, &format!("[TEST Phase 4] Book {number:02}"));
+                let saved = submit(
+                    Value::Null,
+                    &format!("[TEST Phase 4] Book {number:02}"),
+                    number == 1,
+                );
                 saved["id"].as_i64().unwrap()
             })
             .collect();
         let id = ids[0];
-        assert_eq!(submit(json!(id), "[TEST Phase 4] Edited book")["id"], id);
+        assert_eq!(
+            submit(json!(id), "[TEST Phase 4] Edited book", false)["id"],
+            id
+        );
 
         tauri::async_runtime::block_on(async {
             let state = app.state::<DbInstances>();
@@ -306,6 +307,12 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(total_authors, 1);
+            let linked_books: i64 =
+                sqlx::query_scalar("SELECT count(*) FROM book_authors WHERE author_id = 1")
+                    .fetch_one(pool)
+                    .await
+                    .unwrap();
+            assert_eq!(linked_books, 10);
             pool.close().await;
         });
     }
@@ -328,7 +335,7 @@ mod tests {
             let first = save(
                 &pool,
                 None,
-                json!({ "title": "Original", "status": "reading", "authorNames": ["Ada"] }),
+                json!({ "title": "Original", "status": "reading", "authorSelections": [{"kind": "new", "profile": {"name": "Ada"}}] }),
             )
             .await
             .unwrap()
@@ -336,7 +343,7 @@ mod tests {
             save(
                 &pool,
                 None,
-                json!({ "title": "Second", "status": "finished", "authorNames": ["Ada", "Grace"] }),
+                json!({ "title": "Second", "status": "finished", "authorSelections": [{"kind": "existing", "id": 1}, {"kind": "new", "profile": {"name": "Grace"}}] }),
             )
             .await
             .unwrap();
@@ -344,7 +351,7 @@ mod tests {
                 save(
                     &pool,
                     Some(first.id),
-                    json!({ "title": "Invalid edit", "status": "reading", "authorNames": [null] }),
+                    json!({ "title": "Invalid edit", "status": "reading", "authorSelections": [{"kind": "existing", "id": 99}] }),
                 )
                 .await
                 .is_err()
@@ -367,7 +374,7 @@ mod tests {
             save(
                 &pool,
                 Some(first.id),
-                json!({ "title": "Updated", "status": "finished", "authorNames": ["Grace"] }),
+                json!({ "title": "Updated", "status": "finished", "authorSelections": [{"kind": "existing", "id": 2}] }),
             )
             .await
             .unwrap()
@@ -376,6 +383,15 @@ mod tests {
                 "SELECT authors.name FROM book_authors JOIN authors ON authors.id = book_authors.author_id WHERE book_id = ?",
             ).bind(first.id).fetch_one(&pool).await.unwrap();
             assert_eq!(author, "Grace");
+            let other = save(&pool, None, json!({
+                "title": "A different Grace", "status": "reading",
+                "authorSelections": [{"kind": "new", "profile": {"name": "Grace", "bornYear": 1970}}]
+            })).await.unwrap().unwrap();
+            let graces: Vec<(i64, Option<i64>)> = sqlx::query_as(
+                "SELECT authors.id, authors.born_year FROM authors JOIN book_authors ON authors.id = author_id
+                 WHERE book_id IN (?, ?) ORDER BY authors.id",
+            ).bind(first.id).bind(other.id).fetch_all(&pool).await.unwrap();
+            assert_eq!(graces, [(2, None), (3, Some(1970))]);
             pool.close().await;
         });
     }

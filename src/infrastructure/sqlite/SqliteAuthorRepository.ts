@@ -1,8 +1,9 @@
-import type { AuthorProfile, AuthorRepository, AuthorSummary } from "../../application/ports/AuthorRepository";
+import type { AuthorBook, AuthorChange, AuthorProfile, AuthorRepository, AuthorSummary } from "../../application/ports/AuthorRepository";
 import { Author } from "../../domain/entities/Author";
 import { NotFoundError } from "../../domain/errors/NotFoundError";
 import { ValidationError } from "../../domain/errors/ValidationError";
 import type { Database } from "./Database";
+import readProfile from "./author-queries/profile.sql?raw";
 
 interface AuthorRow {
   readonly id: number;
@@ -17,55 +18,50 @@ function hydrate(row: AuthorRow): Author {
   return new Author(row.id, row.name, row.bio, row.born_year, row.died_year, row.nationality);
 }
 
-export type MergeAuthorResult = "merged" | "missing" | "conflict";
+export type AuthorChangeResult = "saved" | "stale" | "invalid_dates";
 
 export class SqliteAuthorRepository implements AuthorRepository {
   constructor(
     private readonly database: Pick<Database, "select" | "execute">,
-    private readonly mergeAuthors: (sourceId: number, targetId: number) => Promise<MergeAuthorResult>,
+    private readonly changeAuthor: (change: AuthorChange) => Promise<AuthorChangeResult>,
   ) {}
 
   async list(): Promise<readonly AuthorSummary[]> {
-    const rows = await this.database.select<AuthorRow & { book_count: number }>(
-      `SELECT authors.*, COUNT(book_authors.book_id) AS book_count
+    const rows = await this.database.select<AuthorRow & { book_count: number; titles: string }>(
+      `SELECT authors.*, COUNT(book_authors.book_id) AS book_count,
+         (SELECT json_group_array(title) FROM (
+            SELECT books.title FROM book_authors JOIN books ON books.id = book_authors.book_id
+            WHERE book_authors.author_id = authors.id ORDER BY books.title COLLATE NOCASE, books.id LIMIT 3
+         )) AS titles
        FROM authors LEFT JOIN book_authors ON book_authors.author_id = authors.id
        GROUP BY authors.id ORDER BY name COLLATE NOCASE, authors.id`,
     );
-    return rows.map((row) => ({ author: hydrate(row), bookCount: row.book_count }));
+    return rows.map((row) => ({
+      author: hydrate(row),
+      bookCount: row.book_count,
+      exampleBooks: JSON.parse(row.titles),
+    }));
   }
 
   async findById(id: number): Promise<AuthorProfile | null> {
-    const rows = await this.database.select<AuthorRow & { book_id: number | null; title: string | null }>(
-      `SELECT authors.*, books.id AS book_id, books.title
-       FROM authors LEFT JOIN book_authors ON book_authors.author_id = authors.id
-       LEFT JOIN books ON books.id = book_authors.book_id
-       WHERE authors.id = ?1 ORDER BY books.title COLLATE NOCASE, books.id`,
-      [id],
-    );
-    if (!rows[0]) return null;
-    return {
-      author: hydrate(rows[0]),
-      books: rows.flatMap(({ book_id, title }) =>
-        book_id !== null && title !== null ? [{ id: book_id, title }] : []),
-    };
+    const [row] = await this.database.select<AuthorRow & { books_json: string }>(readProfile, [id]);
+    if (!row) return null;
+    const books: AuthorBook[] = JSON.parse(row.books_json);
+    const revision = JSON.stringify([row.name, row.bio, row.nationality, row.born_year, row.died_year, books]);
+    return { author: hydrate(row), books, revision };
   }
 
   async update(author: Author): Promise<void> {
     const result = await this.database.execute(
-      `UPDATE authors SET name = ?2, bio = ?3, born_year = ?4, died_year = ?5, nationality = ?6
-       WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM authors WHERE id <> ?1 AND name = ?2)`,
+      `UPDATE authors SET name = ?2, bio = ?3, born_year = ?4, died_year = ?5, nationality = ?6 WHERE id = ?1`,
       [author.id, author.name, author.bio, author.bornYear, author.diedYear, author.nationality],
     );
-    if (result.rowsAffected) return;
-    if (!(await this.findById(author.id))) throw new NotFoundError("This author could not be found.");
-    throw new ValidationError("That author name is already in use. Use Merge duplicate to combine the authors.");
+    if (!result.rowsAffected) throw new NotFoundError("This author could not be found.");
   }
 
-  async merge(sourceId: number, targetId: number): Promise<void> {
-    const result = await this.mergeAuthors(sourceId, targetId);
-    if (result === "missing") throw new NotFoundError("One of these authors could not be found.");
-    if (result === "conflict") {
-      throw new ValidationError("The profiles have conflicting details or life dates. Reconcile those details before merging.");
-    }
+  async apply(change: AuthorChange): Promise<void> {
+    const result = await this.changeAuthor(change);
+    if (result === "stale") throw new ValidationError("The authors or their book links changed. Open a fresh preview before confirming.");
+    if (result === "invalid_dates") throw new ValidationError("Choose a death year on or after the birth year.");
   }
 }

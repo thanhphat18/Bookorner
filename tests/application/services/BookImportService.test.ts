@@ -3,7 +3,7 @@ import { BookImportAdapter } from "../../../src/application/adapters/BookImportA
 import { BookImportService } from "../../../src/application/services/BookImportService";
 import { Book } from "../../../src/domain/entities/Book";
 
-const extras = { authors: [], genres: [], tags: ["history"], notes: [] };
+const extras = { genres: [], tags: ["history"], notes: [] };
 
 test("preview performs no writes and save passes edited fields and acknowledged duplicates to the repository", async () => {
   const duplicate = {
@@ -16,7 +16,7 @@ test("preview performs no writes and save passes edited fields and acknowledged 
   expect(draft.book.title).toBe("Before editing");
   expect(insertImported).not.toHaveBeenCalled();
 
-  const edit = { title: "Edited book", authorNames: ["Édith"], isbn: "9780306406157" };
+  const edit = { title: "Edited book", authorSelections: [{ kind: "existing" as const, id: 4 }], isbn: "9780306406157" };
   expect(await service.save(edit, extras, undefined)).toEqual(duplicate);
   expect(insertImported).toHaveBeenNthCalledWith(1, Book.create(edit), extras, undefined, []);
   expect(await service.save(edit, extras, undefined, [1])).toEqual({ kind: "saved" });

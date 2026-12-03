@@ -1,7 +1,11 @@
 import { Author, type AuthorInput } from "../../domain/entities/Author";
 import { NotFoundError } from "../../domain/errors/NotFoundError";
 import { ValidationError } from "../../domain/errors/ValidationError";
-import type { AuthorProfile, AuthorRepository, AuthorSummary } from "../ports/AuthorRepository";
+import type { AuthorProfile, AuthorProfileChoices, AuthorRepository, AuthorSummary } from "../ports/AuthorRepository";
+
+function revision(profile: AuthorProfile) {
+  return { id: profile.author.id, revision: profile.revision };
+}
 
 export class AuthorService {
   constructor(private readonly authors: AuthorRepository) {}
@@ -20,8 +24,13 @@ export class AuthorService {
     return this.authors.update(Author.fromInput(id, input));
   }
 
-  merge(sourceId: number, targetId: number): Promise<void> {
-    if (sourceId === targetId) throw new ValidationError("Choose a different author to keep.");
-    return this.authors.merge(sourceId, targetId);
+  merge(source: AuthorProfile, target: AuthorProfile, choices: AuthorProfileChoices): Promise<void> {
+    if (source.author.id === target.author.id) throw new ValidationError("Choose a different author to keep.");
+    return this.authors.apply({ kind: "merge", source: revision(source), target: revision(target), choices });
+  }
+
+  delete(source: AuthorProfile, target: AuthorProfile | null): Promise<void> {
+    if (source.author.id === target?.author.id) throw new ValidationError("Choose a different author for reassignment.");
+    return this.authors.apply({ kind: "delete", source: revision(source), target: target ? revision(target) : null });
   }
 }

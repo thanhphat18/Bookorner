@@ -11,7 +11,7 @@ test("wires book writes to the native transaction and library reads to the prelo
   const book = { id: 7, title: "Bookorner" };
   vi.stubGlobal("window", {});
   const invoke = vi.fn()
-    .mockReturnValueOnce({ id: book.id, createdAt: "2026-12-02", updatedAt: "2026-12-02", coverPath: null })
+    .mockReturnValueOnce({ id: book.id, createdAt: "2026-12-02", updatedAt: "2026-12-02", coverPath: null, authors: [] })
     .mockReturnValueOnce([{ ...book, status: "want_to_read", rating: null, cover_path: null, author_name: null }]);
   mockIPC(invoke);
 

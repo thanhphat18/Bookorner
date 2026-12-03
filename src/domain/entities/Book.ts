@@ -1,3 +1,4 @@
+import { validateAuthorSelections, type AuthorSelection } from "./AuthorSelection";
 import { ValidationError } from "../errors/ValidationError";
 import { CoverPath } from "../value-objects/CoverPath";
 import { Isbn } from "../value-objects/Isbn";
@@ -12,6 +13,7 @@ export interface BookDetails {
   readonly title: string;
   readonly subtitle: string | null;
   readonly authorNames: readonly string[];
+  readonly authorSelections: readonly AuthorSelection[];
   readonly isbn: string | null;
   readonly language: string | null;
   readonly publisher: string | null;
@@ -120,11 +122,8 @@ export class Book {
       throw new ValidationError("Choose a valid source type.");
     }
 
-    const authorNames = new Set<string>();
-    for (const value of input.authorNames ?? []) {
-      const name = value.trim();
-      if (name) authorNames.add(name);
-    }
+    const names = (input.authorNames ?? []).map((name) => name.trim()).filter(Boolean);
+    const authorNames = input.authorSelections === undefined ? [...new Set(names)] : names;
 
     // Migrations never reinterpret edition values already stored by older builds.
     const publishedYear = input.publishedYear == null ? null
@@ -134,7 +133,8 @@ export class Book {
     return Object.freeze({
       title,
       subtitle: optionalText(input.subtitle),
-      authorNames: Object.freeze([...authorNames]),
+      authorNames: Object.freeze(authorNames),
+      authorSelections: validateAuthorSelections(input.authorSelections ?? []),
       isbn: isbn === null ? null : Isbn.of(isbn).value,
       language: optionalText(input.language),
       publisher: optionalText(input.publisher),

@@ -1,11 +1,11 @@
 import type { BookInput } from "../../domain/entities/Book";
 import { ValidationError } from "../../domain/errors/ValidationError";
 import { bookImportSchema } from "../../lib/bookImportSchema";
-import type { ImportedAuthor } from "../ports/ImportedBookDetails";
+import type { AuthorDetails } from "../../domain/entities/AuthorSelection";
 
 export interface BookImportDraft {
   readonly book: BookInput;
-  readonly authors: readonly ImportedAuthor[];
+  readonly authors: readonly AuthorDetails[];
   readonly genres: readonly string[];
   readonly tags: readonly string[];
   readonly ideaNote: string;

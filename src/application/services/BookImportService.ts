@@ -21,10 +21,8 @@ export class BookImportService {
   ) {
     // Use the same factory as manual Add Book so the edited fields follow the same domain rules.
     const book = Book.create(input);
-    const authorNames = new Set(book.details.authorNames);
     const details = {
       ...extras,
-      authors: extras.authors.filter(({ name }) => authorNames.has(name)),
       notes: extras.notes.map((note) => Note.validate(note)),
     };
     return this.books.insertImported(book, details, cover, acknowledgedIds);

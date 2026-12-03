@@ -42,7 +42,8 @@ interface AppProps {
 
 type BookPage =
   | { readonly kind: "library" | "authors" | "settings" | "stats" }
-  | { readonly kind: "board" | "author"; readonly id: number }
+  | { readonly kind: "board"; readonly id: number }
+  | { readonly kind: "author"; readonly id: number; readonly action?: "edit" | "merge" | "delete" }
   | { readonly kind: "reading"; readonly id: number; readonly fromLibrary: boolean }
   | { readonly kind: "editor"; readonly id: number | null; readonly returnTo?: "board" | "reading"; readonly fromLibrary?: boolean };
 
@@ -118,12 +119,13 @@ function App({ library, books, bookImport, authors, notes, reading, reviews, tag
   function renderPage() {
     switch (page.kind) {
       case "authors":
-        return <AuthorsPage service={authors} onOpen={(id) => setPage({ kind: "author", id })} />;
+        return <AuthorsPage service={authors} onOpen={(id, action) => setPage({ kind: "author", id, action })} />;
       case "author":
         return <AuthorPage
           key={page.id}
           service={authors}
           authorId={page.id}
+          initialMode={page.action}
           onBack={() => setPage({ kind: "authors" })}
           onMerged={(id) => setPage((current) => current === page ? { kind: "author", id } : current)}
           onOpenBook={(id) => setPage({ kind: "board", id })}
@@ -160,6 +162,7 @@ function App({ library, books, bookImport, authors, notes, reading, reviews, tag
           key={page.id ?? "new"}
           service={books}
           covers={covers}
+          authorService={authors}
           bookId={page.id}
           importService={importEnabled && page.id === null ? bookImport : undefined}
           onOpenExisting={(id) => setPage({ kind: "board", id })}

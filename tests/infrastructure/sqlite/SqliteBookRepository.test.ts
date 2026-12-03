@@ -14,10 +14,10 @@ const identity = { id: 7, createdAt: "2026-12-02", updatedAt: "2026-12-02" };
 
 test("sends validated details to the atomic writer and maps the returned identity", async () => {
   const { repository, write } = setup();
-  const book = Book.create({ title: "Reader's guide", authorNames: ["Ada", "Ada"] });
-  write.mockResolvedValue({ ...identity, coverPath: null });
+  const book = Book.create({ title: "Reader's guide", authorSelections: [{ kind: "existing", id: 1 }] });
+  write.mockResolvedValue({ ...identity, coverPath: null, authors: [{ id: 1, name: "Ada" }] });
 
-  await expect(repository.insert(book)).resolves.toMatchObject({ identity, details: book.details });
+  await expect(repository.insert(book)).resolves.toMatchObject({ identity, details: { ...book.details, authorNames: ["Ada"] } });
   expect(write).toHaveBeenCalledWith(null, book.details, undefined);
   await expect(repository.update(identity.id, book)).resolves.toMatchObject({ identity });
   expect(write).toHaveBeenLastCalledWith(identity.id, book.details, undefined);
@@ -27,7 +27,7 @@ test("reads title-only legacy rows and uses a bound ID for details", async () =>
   const { repository, database } = setup();
   database.select.mockResolvedValue([{
     ...identity, title: "Earlier book", publishedYear: 1980, composedYear: null,
-    editionYearConfirmed: 0, authorNamesJson: "[]",
+    editionYearConfirmed: 0, authorsJson: "[]",
   }]);
 
   await expect(repository.findById(identity.id)).resolves.toMatchObject({
@@ -61,7 +61,7 @@ test("passes a replacement to the native writer and restores its persisted path"
   const { repository, write } = setup();
   const book = Book.create({ title: "Cover test", coverPath: "legacy.jpg" });
   const coverChange = { kind: "replace", source: "/photos/cover.png" } as const;
-  write.mockResolvedValue({ ...identity, coverPath: "managed/front.jpg" });
+  write.mockResolvedValue({ ...identity, coverPath: "managed/front.jpg", authors: [] });
 
   await expect(repository.update(identity.id, book, coverChange)).resolves.toMatchObject({
     identity, details: { coverPath: "managed/front.jpg" },

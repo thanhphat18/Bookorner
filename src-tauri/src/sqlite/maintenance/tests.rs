@@ -486,7 +486,7 @@ fn restores_verified_version_two_backup_and_upgrades_it_on_restart() {
             "SELECT content, relation, (SELECT MAX(version) FROM _sqlx_migrations),
                 (SELECT count(*) FROM reading_positions) FROM notes JOIN book_links USING (book_id)"
         ).fetch_one(&pool).await.unwrap();
-        assert_eq!(survived, ("Old quote".into(), "sequel".into(), 4, 0));
+        assert_eq!(survived, ("Old quote".into(), "sequel".into(), 5, 0));
         assert_eq!(
             backups(root)
                 .iter()
@@ -528,8 +528,17 @@ async fn version_three_rows(pool: &SqlitePool) -> Vec<Vec<String>> {
 
 #[test]
 fn upgrades_existing_version_three_data_and_restores_its_zip_without_data_loss() {
+    upgrade_and_restore(3);
+}
+
+#[test]
+fn upgrades_existing_version_four_data_and_restores_its_zip_without_data_loss() {
+    upgrade_and_restore(4);
+}
+
+fn upgrade_and_restore(version: usize) {
     let directory = tempfile::tempdir().unwrap();
-    let root = directory.path().join("v003");
+    let root = directory.path().join(format!("v{version:03}"));
     let restore_root = directory.path().join("restore");
     let cover = "covers/managed/cover.jpg";
     let thumb = "covers/thumbs/managed/cover.jpg";
@@ -539,7 +548,7 @@ fn upgrades_existing_version_three_data_and_restores_its_zip_without_data_loss()
         fs::write(file, b"synthetic cover image").unwrap();
     }
 
-    let (before, v003_zip) = async_runtime::block_on(async {
+    let (before, old_zip) = async_runtime::block_on(async {
         let pool = SqlitePool::connect_with(
             SqliteConnectOptions::new()
                 .filename(root.join(DATABASE))
@@ -549,9 +558,9 @@ fn upgrades_existing_version_three_data_and_restores_its_zip_without_data_loss()
         )
         .await
         .unwrap();
-        let mut v003 = crate::sqlite::app_migrator();
-        v003.migrations.to_mut().truncate(3);
-        v003.run(&pool).await.unwrap();
+        let mut previous = crate::sqlite::app_migrator();
+        previous.migrations.to_mut().truncate(version);
+        previous.run(&pool).await.unwrap();
         sqlx::raw_sql(
             "INSERT INTO books(id, title, subtitle, isbn, series_name, series_number, published_year, page_count, review, cover_path)
                 VALUES (1, 'Old work', 'Legacy subtitle', '9780306406157', 'Archive', 2.5, 1920, 210, 'A review', 'managed/cover.jpg');
@@ -568,6 +577,14 @@ fn upgrades_existing_version_three_data_and_restores_its_zip_without_data_loss()
              INSERT INTO reading_session_days VALUES ('saved-session', '2026-12-03', 1500);
              INSERT INTO reading_timer VALUES (1, 1, '{\"id\":\"pending-session\"}');"
         ).execute(&pool).await.unwrap();
+        if version == 4 {
+            sqlx::query(
+                "UPDATE books SET composed_year = -511, edition_year_confirmed = 1 WHERE id = 1",
+            )
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
         let rows = version_three_rows(&pool).await;
         let zip = create_backup(&pool, &root, true).await.unwrap();
         pool.close().await;
@@ -578,7 +595,7 @@ fn upgrades_existing_version_three_data_and_restores_its_zip_without_data_loss()
         let app = start(&restore_root);
         async_runtime::block_on(async {
             let mut pool = database_pool(&app.state::<DbInstances>()).await.unwrap();
-            restore::restore(&mut pool, &restore_root, &v003_zip)
+            restore::restore(&mut pool, &restore_root, &old_zip)
                 .await
                 .unwrap();
         });
@@ -597,14 +614,26 @@ fn upgrades_existing_version_three_data_and_restores_its_zip_without_data_loss()
                 .fetch_one(&pool)
                 .await
                 .unwrap();
-                assert_eq!(years, (1920, None, false));
+                assert_eq!(
+                    years,
+                    if version == 4 {
+                        (1920, Some(-511), true)
+                    } else {
+                        (1920, None, false)
+                    }
+                );
+                let indexes: (bool, bool) = sqlx::query_as(
+                    "SELECT EXISTS (SELECT 1 FROM pragma_index_list('authors') WHERE name = 'idx_authors_name' AND [unique]=0),
+                            EXISTS (SELECT 1 FROM pragma_index_list('book_authors') WHERE name = 'idx_book_authors_author')",
+                ).fetch_one(&pool).await.unwrap();
+                assert_eq!(indexes, (true, true));
                 let versions: Vec<i64> = sqlx::query_scalar(
                     "SELECT version FROM _sqlx_migrations WHERE success ORDER BY version",
                 )
                 .fetch_all(&pool)
                 .await
                 .unwrap();
-                assert_eq!(versions, [1, 2, 3, 4]);
+                assert_eq!(versions, [1, 2, 3, 4, 5]);
                 let integrity: String = sqlx::query_scalar("PRAGMA integrity_check")
                     .fetch_one(&pool)
                     .await
@@ -618,20 +647,20 @@ fn upgrades_existing_version_three_data_and_restores_its_zip_without_data_loss()
                         .is_none()
                 );
 
-                let before_004: Vec<_> = backups(root)
+                let pre_upgrade: Vec<_> = backups(root)
                     .into_iter()
                     .filter(|path| {
                         path.file_name()
                             .unwrap()
                             .to_string_lossy()
-                            .starts_with("bookorner-before-004-")
+                            .starts_with(&format!("bookorner-before-{:03}-", version + 1))
                     })
                     .collect();
-                assert_eq!(before_004.len(), 1);
-                super::migration_backup::verify_integrity(&before_004[0])
+                assert_eq!(pre_upgrade.len(), 1);
+                super::migration_backup::verify_integrity(&pre_upgrade[0])
                     .await
                     .unwrap();
-                let mut backup = super::migration_backup::open_read_only(&before_004[0])
+                let mut backup = super::migration_backup::open_read_only(&pre_upgrade[0])
                     .await
                     .unwrap();
                 let max_version: i64 =
@@ -639,7 +668,7 @@ fn upgrades_existing_version_three_data_and_restores_its_zip_without_data_loss()
                         .fetch_one(&mut backup)
                         .await
                         .unwrap();
-                assert_eq!(max_version, 3);
+                assert_eq!(max_version, version as i64);
                 assert_eq!(
                     fs::read(root.join(cover)).unwrap(),
                     b"synthetic cover image"

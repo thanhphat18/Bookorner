@@ -1,7 +1,11 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import type { AuthorSummary } from "../../application/ports/AuthorRepository";
+import { AuthorLookup } from "./AuthorLookup";
 import type { BookImportDraft } from "../../application/adapters/BookImportAdapter";
 import type { ImportedBookDetails } from "../../application/ports/ImportedBookDetails";
 import { Author } from "../../domain/entities/Author";
+import type { AuthorSelection } from "../../domain/entities/AuthorSelection";
+import { ValidationError } from "../../domain/errors/ValidationError";
 import type { NoteInput } from "../../domain/entities/Note";
 import type { ImportConfidenceField } from "../../lib/importConfidenceFields";
 
@@ -19,19 +23,22 @@ function lines(form: FormData, name: string): string[] {
 }
 
 export function readImportFields(form: FormData, draft: BookImportDraft): {
-  readonly authorNames: readonly string[];
+  readonly authorSelections: readonly AuthorSelection[];
   readonly details: ImportedBookDetails;
 } {
-  const authors = draft.authors.flatMap((_, index) => {
-    const name = text(form, `import-author-${index}-name`);
-    if (!name) return [];
-    return [Author.fromInput(index + 1, {
-      name,
+  const authorSelections = draft.authors.flatMap((author, index): AuthorSelection[] => {
+    const choice = text(form, `import-author-${index}-choice`);
+    if (choice === "skip") return [];
+    if (!choice) throw new ValidationError(`Choose an identity or skip imported author “${author.name}”.`);
+    if (choice !== "new") return [{ kind: "existing", id: Number(choice) }];
+    const { name, bio, nationality, bornYear, diedYear } = Author.fromInput(1, {
+      name: text(form, `import-author-${index}-name`),
       bio: text(form, `import-author-${index}-bio`),
       nationality: text(form, `import-author-${index}-nationality`),
       bornYear: text(form, `import-author-${index}-born`),
       diedYear: text(form, `import-author-${index}-died`),
-    })];
+    });
+    return [{ kind: "new", profile: { name, bio, nationality, bornYear, diedYear } }];
   });
 
   const notes: NoteInput[] = [];
@@ -42,10 +49,8 @@ export function readImportFields(form: FormData, draft: BookImportDraft): {
   });
 
   return {
-    authorNames: [...authors.map(({ name }) => name), ...lines(form, "import-other-authors")],
+    authorSelections,
     details: {
-      authors: authors.map(({ name, bio, nationality, bornYear, diedYear }) =>
-        ({ name, bio, nationality, bornYear, diedYear })),
       genres: lines(form, "import-genres"),
       tags: lines(form, "import-tags"),
       notes,
@@ -53,40 +58,78 @@ export function readImportFields(form: FormData, draft: BookImportDraft): {
   };
 }
 
-export function ImportedAuthors({ draft, label }: { readonly draft: BookImportDraft; readonly label: ImportLabel }) {
+function ImportedAuthorChoice({ author, index, authors, label }: {
+  readonly author: BookImportDraft["authors"][number];
+  readonly index: number;
+  readonly authors: readonly AuthorSummary[];
+  readonly label: ImportLabel;
+}) {
+  const [choice, setChoice] = useState<AuthorSummary | "new" | "skip" | null>(null);
+  const [name, setName] = useState(author.name);
+  const prefix = `import-author-${index}`;
+  const existing = typeof choice === "object" && choice !== null ? choice.author : null;
+  const profileFields = ["nationality", "bornYear", "diedYear", "bio"] as const;
+  const disagreements = existing ? profileFields.filter((field) =>
+    author[field] != null && existing[field] != null && author[field] !== existing[field]) : [];
+  const captions = { nationality: "Nationality", bornYear: "Birth year", diedYear: "Death year", bio: "Biography" };
+
+  return (
+    <section aria-label={`Imported author ${author.name}`} className="space-y-2 rounded-lg border border-slate-300 p-3 dark:border-slate-700">
+      <p className="font-semibold">{author.name}</p>
+      <input type="hidden" name={`${prefix}-choice`} value={existing?.id ?? (typeof choice === "string" ? choice : "")} />
+      {choice === null && <>
+        <dl className="text-sm">
+          {profileFields.filter((field) => author[field] != null).map((field) => (
+            <div key={field}><dt className="inline font-semibold">{captions[field]} </dt><dd className="inline wrap-break-word">{author[field]}</dd></div>
+          ))}
+        </dl>
+        <AuthorLookup authors={authors} initialQuery={author.name} onPick={setChoice} />
+      </>}
+      {existing && <>
+        <p>Use {existing.name} (#{existing.id}) and keep the saved profile.</p>
+        {disagreements.length > 0 && <dl className="text-sm">
+          {disagreements.map((field) => <div key={field}><dt className="font-semibold">{captions[field]} differs</dt>
+            <dd className="wrap-break-word">Imported: {author[field]}</dd>
+            <dd className="wrap-break-word">Saved: {existing[field]}</dd></div>)}
+        </dl>}
+      </>}
+      {choice === "skip" && <p>This author will be skipped.</p>}
+      {choice === null && <div className="flex flex-wrap gap-3">
+        <button type="button" className="state-action" onClick={() => setChoice("new")}>Create new author “{author.name}”</button>
+        <button type="button" className="state-action" onClick={() => setChoice("skip")}>Skip this author</button>
+      </div>}
+      {choice !== null && <button type="button" className="state-action" onClick={() => setChoice(null)}>Change author choice</button>}
+      <div hidden={choice !== "new"} className="grid gap-3 sm:grid-cols-2">
+        <label className={block}>{label("Name", "authors")}
+          <input className={control} name={`${prefix}-name`} value={name} onChange={(event) => setName(event.target.value)} />
+        </label>
+        <label className={block}>{label("Nationality", "nationality")}
+          <input className={control} name={`${prefix}-nationality`} defaultValue={author.nationality ?? ""} />
+        </label>
+        <label className={block}>{label("Birth year", "bornYear")}
+          <input className={control} name={`${prefix}-born`} defaultValue={author.bornYear ?? ""} />
+        </label>
+        <label className={block}>{label("Death year", "diedYear")}
+          <input className={control} name={`${prefix}-died`} defaultValue={author.diedYear ?? ""} />
+        </label>
+        <label className={`${block} sm:col-span-2`}>{label("Biography", "bio")}
+          <textarea className={control} rows={3} name={`${prefix}-bio`} defaultValue={author.bio ?? ""} />
+        </label>
+      </div>
+    </section>
+  );
+}
+
+export function ImportedAuthors({ draft, label, authors }: {
+  readonly draft: BookImportDraft; readonly label: ImportLabel; readonly authors: readonly AuthorSummary[];
+}) {
+  if (!draft.authors.length) return null;
   return (
     <fieldset className="space-y-3 sm:col-span-2">
-      <legend className="font-medium">{label("Authors", "authors")}</legend>
-      {draft.authors.length > 0 && (
-        <p className="text-sm">Clear a name to omit that author. Saved author profiles are reused by name.</p>
-      )}
+      <legend className="font-medium">{label("Imported authors", "authors")}</legend>
       {draft.authors.map((author, index) => (
-        <div key={index} className="space-y-3 rounded-lg border border-slate-300 p-3 dark:border-slate-700">
-          <label className={block}>{label("Name", "authors")}
-            <input className={control} name={`import-author-${index}-name`} defaultValue={author.name} />
-          </label>
-          <details>
-            <summary className="cursor-pointer text-sm">{label("Profile for a new author", "bio", "nationality", "bornYear", "diedYear")}</summary>
-            <div className="mt-3 grid gap-3 sm:grid-cols-2">
-              <label className={block}>{label("Nationality", "nationality")}
-                <input className={control} name={`import-author-${index}-nationality`} defaultValue={author.nationality ?? ""} />
-              </label>
-              <label className={block}>{label("Birth year", "bornYear")}
-                <input className={control} type="number" name={`import-author-${index}-born`} defaultValue={author.bornYear ?? ""} />
-              </label>
-              <label className={block}>{label("Death year", "diedYear")}
-                <input className={control} type="number" name={`import-author-${index}-died`} defaultValue={author.diedYear ?? ""} />
-              </label>
-              <label className={`${block} sm:col-span-2`}>{label("Biography", "bio")}
-                <textarea className={control} rows={3} name={`import-author-${index}-bio`} defaultValue={author.bio ?? ""} />
-              </label>
-            </div>
-          </details>
-        </div>
+        <ImportedAuthorChoice key={index} author={author} index={index} authors={authors} label={label} />
       ))}
-      <label className={block}>{draft.authors.length ? "Additional authors, one per line" : "Author names, one per line"}
-        <textarea className={control} name="import-other-authors" rows={2} />
-      </label>
     </fieldset>
   );
 }

@@ -164,7 +164,9 @@ mod tests {
                 "save_book",
                 json!({
                     "id": id,
-                    "details": { "title": title, "status": "reading", "authorNames": ["Ada"] },
+                    "details": { "title": title, "status": "reading", "authorSelections": [if title == "First" {
+                        json!({"kind": "new", "profile": {"name": "Ada"}})
+                    } else { json!({"kind": "existing", "id": 1}) }] },
                     "coverChange": change
                 }),
             )
@@ -191,7 +193,7 @@ mod tests {
                 "save_book",
                 json!({
                     "id": first["id"],
-                    "details": { "title": "Rollback", "status": "reading", "authorNames": [null] },
+                    "details": { "title": "Rollback", "status": "invalid", "authorSelections": [{"kind": "existing", "id": 1}] },
                     "coverChange": replace(&replacement)
                 })
             )

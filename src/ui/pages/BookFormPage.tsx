@@ -2,7 +2,10 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import type { BookImportDraft } from "../../application/adapters/BookImportAdapter";
 import type { ImportDuplicate, ImportedBookDetails } from "../../application/ports/ImportedBookDetails";
 import type { BookImportService } from "../../application/services/BookImportService";
-import { bookAuthorField, readBookAuthorField } from "../../lib/bookAuthorField";
+import type { AuthorSummary } from "../../application/ports/AuthorRepository";
+import type { AuthorService } from "../../application/services/AuthorService";
+import type { AuthorSelection } from "../../domain/entities/AuthorSelection";
+import { AuthorLookup } from "../components/AuthorLookup";
 import { readBookYear } from "../../lib/bookYear";
 import { isBookYear } from "../../domain/value-objects/PublishedYear";
 import { importConfidenceFields, type ImportConfidenceField } from "../../lib/importConfidenceFields";
@@ -22,6 +25,7 @@ import { CoverPicker, type CoverDraft } from "../components/CoverPicker";
 
 interface PageProps {
   readonly service: BookService;
+  readonly authorService: AuthorService;
   readonly covers: CoverService;
   readonly bookId: number | null;
   readonly onClose: () => void;
@@ -29,7 +33,7 @@ interface PageProps {
   readonly onOpenExisting: (id: number) => void;
 }
 
-export function BookFormPage({ service, covers, bookId, onClose, importService, onOpenExisting }: PageProps) {
+export function BookFormPage({ service, authorService, covers, bookId, onClose, importService, onOpenExisting }: PageProps) {
   const [pasting, setPasting] = useState(false);
   const [preview, setPreview] = useState<{ draft: BookImportDraft; revision: number }>();
   const [book, setBook] = useState<Book | null>(null);
@@ -66,7 +70,7 @@ export function BookFormPage({ service, covers, bookId, onClose, importService, 
   return (
     <>
       <div hidden={pasting}>
-        <BookEditor key={preview?.revision ?? 0} service={service} covers={covers} bookId={bookId}
+        <BookEditor key={preview?.revision ?? 0} service={service} authorService={authorService} covers={covers} bookId={bookId}
           initial={preview?.draft.book ?? book?.details} onClose={onClose} onOpenExisting={onOpenExisting}
           importService={importService} draft={preview?.draft}
           onBeginImport={importService ? () => setPasting(true) : undefined} />
@@ -90,7 +94,7 @@ interface EditorProps extends PageProps {
 const control = "mt-1 w-full rounded-lg border border-slate-400 bg-white px-3 py-2 text-base dark:bg-slate-900";
 const button = "rounded-lg px-4 py-2 font-semibold disabled:opacity-50";
 
-function inputFromForm(data: FormData, multilineAuthors: boolean, initial: BookInput | undefined, importing: boolean): BookInput {
+function inputFromForm(data: FormData, initial: BookInput | undefined, importing: boolean): BookInput {
   const text = (name: string) => String(data.get(name) ?? "").trim();
   const optional = (name: string) => text(name) || null;
   const number = (name: string) => text(name) === "" ? null : Number(text(name));
@@ -105,7 +109,6 @@ function inputFromForm(data: FormData, multilineAuthors: boolean, initial: BookI
 
   return {
     title: text("title"),
-    authorNames: readBookAuthorField(text("authors"), multilineAuthors),
     language: optional("language"),
     publisher: optional("publisher"),
     publishedYear,
@@ -178,7 +181,7 @@ function Select({ label, name, value, options }: FieldProps & { readonly options
 }
 
 function BookEditor({
-  service, covers, bookId, initial, onClose, draft, importService, onBeginImport, onOpenExisting,
+  service, authorService, covers, bookId, initial, onClose, draft, importService, onBeginImport, onOpenExisting,
 }: EditorProps) {
   const [duplicates, setDuplicates] = useState<{
     readonly matches: readonly ImportDuplicate[];
@@ -187,7 +190,18 @@ function BookEditor({
   }>();
   const form = useRef<HTMLFormElement>(null);
   const duplicateHeading = useRef<HTMLHeadingElement>(null);
-  const authors = bookAuthorField(initial?.authorNames);
+  const [selections, setSelections] = useState<readonly AuthorSelection[]>(initial?.authorSelections ?? []);
+  const [authors, setAuthors] = useState<readonly AuthorSummary[] | null>(null);
+  const [authorError, setAuthorError] = useState(false);
+  const [authorAttempt, setAuthorAttempt] = useState(0);
+  useEffect(() => {
+    let active = true;
+    authorService.list().then(
+      (result) => { if (active) setAuthors(result); },
+      () => { if (active) setAuthorError(true); },
+    );
+    return () => { active = false; };
+  }, [authorService, authorAttempt]);
   const editionYear = initial?.publishedYear ?? null;
   const unconfirmedEdition = editionYear !== null && !initial?.editionYearConfirmed;
   const importHasLegacyFields = draft && [draft.book.subtitle, draft.book.isbn, draft.book.seriesName, draft.book.seriesNumber]
@@ -225,16 +239,18 @@ function BookEditor({
     if (saving || picking || duplicates) return;
 
     const form = new FormData(event.currentTarget);
-    const input = inputFromForm(form, authors.multiline, initial, draft !== undefined);
+    const input = inputFromForm(form, initial, draft !== undefined);
     if (!draft) {
-      void persist(input);
+      void persist({ ...input, authorSelections: selections });
       return;
     }
     if (!form.has("import-confirmed")) return;
     try {
-      const { authorNames, details } = readImportFields(form, draft);
+      const { authorSelections, details } = readImportFields(form, draft);
       const { subtitle, isbn, seriesName, seriesNumber } = draft.book;
-      void persist({ ...input, authorNames, subtitle, isbn, seriesName, seriesNumber }, details);
+      void persist({
+        ...input, authorSelections: [...authorSelections, ...selections], subtitle, isbn, seriesName, seriesNumber,
+      }, details);
     } catch (cause) {
       setError(cause instanceof ValidationError ? cause.message : "Check the imported author details.");
     }
@@ -293,10 +309,35 @@ function BookEditor({
         <fieldset disabled={saving || picking || !!duplicates} className="space-y-4">
           <Group title="Identity">
             <Field label={label("Title (required)", "title")} name="title" value={initial?.title} required />
-            {draft && <ImportedAuthors draft={draft} label={label} />}
-            {!draft && (authors.multiline
-              ? <Area label="Authors (one per line)" name="authors" value={authors.value} />
-              : <Field label="Authors (comma-separated)" name="authors" value={authors.value} />)}
+            {draft && authors && <ImportedAuthors draft={draft} label={label} authors={authors} />}
+            <fieldset className="space-y-2 sm:col-span-2">
+              <legend className="text-sm font-medium">{draft ? "Additional authors" : "Authors"}</legend>
+              {authorError && <p role="alert">Could not load saved authors.{" "}
+                <button type="button" className="state-action" onClick={() => {
+                  setAuthorError(false);
+                  setAuthorAttempt((previous) => previous + 1);
+                }}>Retry</button>
+              </p>}
+              {!authors && !authorError && <p role="status">Loading authors…</p>}
+              {selections.length > 0 && <ul className="space-y-1">
+                {selections.map((choice, index) => {
+                  const saved = choice.kind === "existing" ? authors?.find(({ author }) => author.id === choice.id)?.author : null;
+                  const caption = choice.kind === "existing"
+                    ? `${saved?.name ?? "Saved author"} (#${choice.id})` : `${choice.profile.name} (new)`;
+                  return <li key={index} className="flex items-center gap-3">
+                    <span>{caption}</span>
+                    <button type="button" className="state-action" aria-label={`Remove ${caption}`}
+                      onClick={() => setSelections((previous) => previous.filter((_, i) => i !== index))}>Remove</button>
+                  </li>;
+                })}
+              </ul>}
+              {authors && <AuthorLookup showAllOnEmpty={false} authors={authors.filter(({ author }) =>
+                !selections.some((choice) => choice.kind === "existing" && choice.id === author.id))}
+                onPick={({ author }) => setSelections((previous) => [...previous, { kind: "existing", id: author.id }])}
+                onNew={(name) => setSelections((previous) => [...previous, {
+                  kind: "new", profile: { name, bio: null, nationality: null, bornYear: null, diedYear: null },
+                }])} />}
+            </fieldset>
             <Field label={label("Language", "language")} name="language" value={initial?.language} />
             <Field label={label("Publisher", "publisher")} name="publisher" value={initial?.publisher} />
             <Field label={label("Composed year", "composedYear")} name="composedYear" value={initial?.composedYear}

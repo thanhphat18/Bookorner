@@ -57,8 +57,8 @@ export function createLibraryService(): LibraryService {
 }
 
 export function createAuthorService(): AuthorService {
-  return new AuthorService(new SqliteAuthorRepository(createDatabase(), (sourceId, targetId) =>
-    invoke("merge_authors", { sourceId, targetId }),
+  return new AuthorService(new SqliteAuthorRepository(createDatabase(), (change) =>
+    invoke("change_author", { change }),
   ));
 }
 

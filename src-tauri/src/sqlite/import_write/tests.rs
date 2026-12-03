@@ -46,20 +46,21 @@ fn imports_into_a_new_book_atomically_without_touching_existing_personal_data() 
                 cmd: "save_book".into(),
                 callback: CallbackFn(0),
                 error: CallbackFn(1),
-                url: if cfg!(windows) { "http://tauri.localhost" } else { "tauri://localhost" }
-                    .parse().unwrap(),
+                url: if cfg!(windows) {
+                    "http://tauri.localhost"
+                } else {
+                    "tauri://localhost"
+                }
+                .parse()
+                .unwrap(),
                 body: InvokeBody::Json(json!({
                     "id": id,
                     "details": {
                         "title": title, "isbn": "0306406152", "status": "want_to_read",
                         "summary": "Factual summary",
-                        "authorNames": authors,
+                        "authorSelections": authors,
                     },
                     "imported": {
-                        "authors": [
-                            { "name": "éDITH", "bio": "AI biography" },
-                            { "name": "New Author", "bio": "New biography", "nationality": "British", "bornYear": 1910, "diedYear": 1990 }
-                        ],
                         "genres": ["history"], "tags": ["society", "SOCIETY", "New theme"],
                         "notes": notes, "acknowledgedIds": acknowledged,
                     }
@@ -71,12 +72,21 @@ fn imports_into_a_new_book_atomically_without_touching_existing_personal_data() 
         .map(|response| response.deserialize::<Value>().unwrap())
     };
 
-    assert!(submit(json!(1), "Overwrite", json!(["éDITH"]), json!([]), &[]).is_err());
+    assert!(
+        submit(
+            json!(1),
+            "Overwrite",
+            json!([{"kind": "existing", "id": 1}]),
+            json!([]),
+            &[]
+        )
+        .is_err()
+    );
 
     let initial_matches = submit(
         Value::Null,
         "Imported edition",
-        json!(["éDITH"]),
+        json!([{"kind": "existing", "id": 1}]),
         json!([]),
         &[],
     )
@@ -103,7 +113,7 @@ fn imports_into_a_new_book_atomically_without_touching_existing_personal_data() 
     let new_matches = submit(
         Value::Null,
         "Imported edition",
-        json!(["E\u{301}DITH"]),
+        json!([{"kind": "existing", "id": 1}]),
         json!([]),
         &[1],
     )
@@ -119,7 +129,9 @@ fn imports_into_a_new_book_atomically_without_touching_existing_personal_data() 
     let imported = submit(
         Value::Null,
         "Imported edition",
-        json!(["éDITH", "New Author"]),
+        json!([{"kind": "existing", "id": 1}, {"kind": "new", "profile": {
+            "name": "New Author", "bio": "New biography", "nationality": "British", "bornYear": 1910, "diedYear": 1990
+        }}]),
         json!([
             { "kind": "idea", "content": "Starter idea note", "page": null },
             { "kind": "quote", "content": "Confirmed quotation", "page": null }
@@ -134,7 +146,7 @@ fn imports_into_a_new_book_atomically_without_touching_existing_personal_data() 
         submit(
             Value::Null,
             "Rollback",
-            json!(["Rollback Author"]),
+            json!([{"kind": "new", "profile": {"name": "Rollback Author"}}]),
             json!([{ "kind": "invalid", "content": "Invalid note kind" }]),
             &[1, book_id],
         )

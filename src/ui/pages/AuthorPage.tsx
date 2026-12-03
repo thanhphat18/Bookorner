@@ -1,11 +1,13 @@
 import { useEffect, useState, type FormEvent } from "react";
-import type { AuthorProfile, AuthorSummary } from "../../application/ports/AuthorRepository";
+import type { AuthorProfile } from "../../application/ports/AuthorRepository";
 import type { AuthorService } from "../../application/services/AuthorService";
+import { AuthorChanges } from "../components/AuthorChanges";
 import { isCommandKey } from "../keyboard";
 
 interface AuthorPageProps {
   readonly service: AuthorService;
   readonly authorId: number;
+  readonly initialMode?: "edit" | "merge" | "delete";
   readonly onBack: () => void;
   readonly onMerged: (id: number) => void;
   readonly onOpenBook: (id: number) => void;
@@ -19,12 +21,9 @@ function displayYear(year: number | null): string {
   return year < 0 ? `${-year} BCE` : String(year);
 }
 
-export function AuthorPage({ service, authorId, onBack, onMerged, onOpenBook }: AuthorPageProps) {
+export function AuthorPage({ service, authorId, initialMode, onBack, onMerged, onOpenBook }: AuthorPageProps) {
   const [profile, setProfile] = useState<AuthorProfile | null>(null);
-  const [authors, setAuthors] = useState<readonly AuthorSummary[]>([]);
-  const [mode, setMode] = useState<"view" | "edit" | "merge">("view");
-  const [targetId, setTargetId] = useState<number | null>(null);
-  const [confirming, setConfirming] = useState(false);
+  const [mode, setMode] = useState<"view" | "edit" | "merge" | "delete">(initialMode ?? "view");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -62,42 +61,11 @@ export function AuthorPage({ service, authorId, onBack, onMerged, onOpenBook }: 
     }
   }
 
-  async function startMerge() {
-    setBusy(true);
-    setError("");
-    setNotice("");
-    try {
-      setAuthors((await service.list()).filter(({ author }) => author.id !== authorId));
-      setTargetId(null);
-      setConfirming(false);
-      setMode("merge");
-    } catch {
-      setError("Could not load authors for merging.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function merge() {
-    if (targetId === null) return;
-    setBusy(true);
-    setError("");
-    try {
-      await service.merge(authorId, targetId);
-      onMerged(targetId);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not merge these authors.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
   function cancel() {
     setMode("view");
     setError("");
   }
 
-  const target = authors.find(({ author }) => author.id === targetId)?.author;
   const author = profile?.author;
 
   return (
@@ -121,7 +89,10 @@ export function AuthorPage({ service, authorId, onBack, onMerged, onOpenBook }: 
               <div className="mt-4 flex flex-wrap gap-2">
                 <button type="button" className={actionStyle} disabled={busy}
                   onClick={() => { setError(""); setNotice(""); setMode("edit"); }}>Edit author</button>
-                <button type="button" className={actionStyle} disabled={busy} onClick={startMerge}>Merge duplicate</button>
+                <button type="button" className={actionStyle} disabled={busy}
+                  onClick={() => { setNotice(""); setMode("merge"); }}>Merge duplicate</button>
+                <button type="button" className={actionStyle} disabled={busy}
+                  onClick={() => { setNotice(""); setMode("delete"); }}>Delete author</button>
               </div>
             </>
           )}
@@ -147,35 +118,13 @@ export function AuthorPage({ service, authorId, onBack, onMerged, onOpenBook }: 
               </fieldset>
             </form>
           )}
-          {mode === "merge" && (
-            <fieldset disabled={busy} className="mt-5 max-w-lg space-y-3">
-              <legend className="font-semibold">Merge duplicate</legend>
-              {authors.length === 0 ? <p>No other authors are available to merge.</p> : (
-                <label className="block">Author to keep
-                  <select className={fieldStyle} value={targetId ?? ""} onChange={(event) => {
-                    setTargetId(event.target.value ? Number(event.target.value) : null);
-                    setConfirming(false);
-                    setError("");
-                  }}>
-                    <option value="">Choose an author</option>
-                    {authors.map(({ author: candidate, bookCount }) => (
-                      <option key={candidate.id} value={candidate.id}>{candidate.name} ({bookCount})</option>
-                    ))}
-                  </select>
-                </label>
-              )}
-              {confirming && target && <p>Move all books and compatible details from <strong>{author.name}</strong> to <strong>{target.name}</strong>, then remove {author.name} from Authors?</p>}
-              <div className="flex gap-2">
-                {confirming
-                  ? <button type="button" className={actionStyle} onClick={merge}>Confirm merge</button>
-                  : <button type="button" className={actionStyle} disabled={!target} onClick={() => setConfirming(true)}>Review merge</button>}
-                <button type="button" className={actionStyle} onClick={cancel}>Cancel</button>
-              </div>
-            </fieldset>
+          {(mode === "merge" || mode === "delete") && profile && (
+            <AuthorChanges service={service} mode={mode} source={profile} onCancel={cancel}
+              onSaved={(id) => id === null ? onBack() : onMerged(id)} />
           )}
         </>
       )}
-      {profile && (
+      {profile && (mode === "view" || mode === "edit") && (
         <section className="mt-7" aria-labelledby="author-books">
           <h3 id="author-books" className="text-xl font-semibold">Books ({profile.books.length})</h3>
           {profile.books.length === 0 && <p className="mt-2">No associated books.</p>}

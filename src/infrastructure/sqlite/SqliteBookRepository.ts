@@ -6,11 +6,13 @@ import { Book, type BookDetails, type BookIdentity } from "../../domain/entities
 import { StorageError } from "../../domain/errors/StorageError";
 import type { Database } from "./Database";
 
-type BookRow = BookIdentity & Omit<BookDetails, "authorNames" | "editionYearConfirmed"> & {
-  authorNamesJson: string;
+type BookRow = BookIdentity & Omit<BookDetails, "authorNames" | "authorSelections" | "editionYearConfirmed"> & {
+  authorsJson: string;
   editionYearConfirmed: number;
 };
-type SavedBook = BookIdentity & Pick<BookDetails, "coverPath">;
+type SavedBook = BookIdentity & Pick<BookDetails, "coverPath"> & {
+  readonly authors: readonly { readonly id: number; readonly name: string }[];
+};
 type SaveBook = (id: number | null, details: BookDetails, coverChange?: CoverChange) => Promise<SavedBook | null>;
 type SaveImport = (
   details: BookDetails, imported: ImportedBookDetails, coverChange: CoverChange | undefined,
@@ -42,24 +44,25 @@ const selectBooks = `SELECT books.id, books.created_at AS "createdAt", books.upd
        books.summary,
        books.context,
        books.key_takeaway AS "keyTakeaway",
-       (SELECT json_group_array(name) FROM (
-           SELECT authors.name FROM book_authors
+       (SELECT json_group_array(json_object('id', id, 'name', name)) FROM (
+           SELECT authors.id, authors.name FROM book_authors
            JOIN authors ON authors.id = book_authors.author_id
            WHERE book_authors.book_id = books.id
            ORDER BY authors.name COLLATE NOCASE, authors.id
-       )) AS "authorNamesJson"
+       )) AS "authorsJson"
 FROM books
 `;
 
 function fromRow(row: BookRow): Book {
-  const { id, createdAt, updatedAt, authorNamesJson, ...details } = row;
+  const { id, createdAt, updatedAt, authorsJson, ...details } = row;
   try {
-    const names: unknown = JSON.parse(authorNamesJson);
-    if (!Array.isArray(names) || !names.every((name) => typeof name === "string")) {
-      throw new Error("Invalid stored author names.");
+    const authors: { id: number; name: string }[] = JSON.parse(authorsJson);
+    if (!Array.isArray(authors) || !authors.every(({ id, name }) => Number.isSafeInteger(id) && typeof name === "string")) {
+      throw new Error("Invalid stored authors.");
     }
     return Book.restore({ id, createdAt, updatedAt }, {
-      ...details, authorNames: names, editionYearConfirmed: details.editionYearConfirmed === 1,
+      ...details, authorNames: authors.map(({ name }) => name), editionYearConfirmed: details.editionYearConfirmed === 1,
+      authorSelections: authors.map(({ id }) => ({ kind: "existing", id })),
     });
   } catch (cause) {
     throw new StorageError("Could not read the saved book details.", cause);
@@ -114,8 +117,11 @@ export class SqliteBookRepository implements BookRepository, BookImportRepositor
     try {
       const saved = await this.saveBook(id, book.details, coverChange);
       if (saved === null) return null;
-      const { coverPath, ...identity } = saved;
-      return Book.restore(identity, { ...book.details, coverPath });
+      const { coverPath, authors, ...identity } = saved;
+      return Book.restore(identity, {
+        ...book.details, coverPath, authorNames: authors.map(({ name }) => name),
+        authorSelections: authors.map(({ id }) => ({ kind: "existing", id })),
+      });
     } catch (cause) {
       throw new StorageError("Could not save this book.", cause);
     }
