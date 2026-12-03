@@ -3,6 +3,8 @@ import type { BookImportDraft } from "../../application/adapters/BookImportAdapt
 import type { ImportDuplicate, ImportedBookDetails } from "../../application/ports/ImportedBookDetails";
 import type { BookImportService } from "../../application/services/BookImportService";
 import { bookAuthorField, readBookAuthorField } from "../../lib/bookAuthorField";
+import { readBookYear } from "../../lib/bookYear";
+import { isBookYear } from "../../domain/value-objects/PublishedYear";
 import { importConfidenceFields, type ImportConfidenceField } from "../../lib/importConfidenceFields";
 import type { CoverChange } from "../../application/ports/CoverStorage";
 import type { CoverService } from "../../application/services/CoverService";
@@ -88,7 +90,7 @@ interface EditorProps extends PageProps {
 const control = "mt-1 w-full rounded-lg border border-slate-400 bg-white px-3 py-2 text-base dark:bg-slate-900";
 const button = "rounded-lg px-4 py-2 font-semibold disabled:opacity-50";
 
-function inputFromForm(data: FormData, multilineAuthors: boolean): BookInput {
+function inputFromForm(data: FormData, multilineAuthors: boolean, initial: BookInput | undefined, importing: boolean): BookInput {
   const text = (name: string) => String(data.get(name) ?? "").trim();
   const optional = (name: string) => text(name) || null;
   const number = (name: string) => text(name) === "" ? null : Number(text(name));
@@ -96,17 +98,21 @@ function inputFromForm(data: FormData, multilineAuthors: boolean): BookInput {
   const sourceType = bookSourceTypes.find((option) => option === text("sourceType")) ?? null;
   const status = readingStatuses.find((option) => option === text("status"));
 
+  const editionText = text("publishedYear");
+  const storedEdition = initial?.publishedYear ?? null;
+  const publishedYear = storedEdition !== null && editionText === String(storedEdition)
+    ? storedEdition : readBookYear(editionText);
+
   return {
     title: text("title"),
-    subtitle: optional("subtitle"),
     authorNames: readBookAuthorField(text("authors"), multilineAuthors),
-    isbn: optional("isbn"),
     language: optional("language"),
     publisher: optional("publisher"),
-    publishedYear: number("publishedYear"),
+    publishedYear,
+    composedYear: readBookYear(text("composedYear")),
+    editionYearConfirmed: data.has("confirmEditionYear") ? true
+      : importing && publishedYear === storedEdition ? false : undefined,
     pageCount: number("pageCount"),
-    seriesName: optional("seriesName"),
-    seriesNumber: number("seriesNumber"),
     format,
     status,
     rating: number("rating"),
@@ -137,13 +143,16 @@ interface FieldProps {
   readonly type?: "date" | "number" | "text";
   readonly step?: string;
   readonly required?: boolean;
+  readonly help?: string;
 }
 
-function Field({ label, name, value, type = "text", step, required }: FieldProps) {
+function Field({ label, name, value, type = "text", step, required, help }: FieldProps) {
   return (
     <label className="text-sm font-medium">
       {label}
-      <input className={control} name={name} type={type} step={step} required={required} defaultValue={value ?? ""} />
+      <input className={control} name={name} type={type} step={step} required={required} defaultValue={value ?? ""}
+        aria-describedby={help ? `${name}-help` : undefined} />
+      {help && <span id={`${name}-help`} className="mt-1 block text-sm font-normal">{help}</span>}
     </label>
   );
 }
@@ -179,6 +188,10 @@ function BookEditor({
   const form = useRef<HTMLFormElement>(null);
   const duplicateHeading = useRef<HTMLHeadingElement>(null);
   const authors = bookAuthorField(initial?.authorNames);
+  const editionYear = initial?.publishedYear ?? null;
+  const unconfirmedEdition = editionYear !== null && !initial?.editionYearConfirmed;
+  const importHasLegacyFields = draft && [draft.book.subtitle, draft.book.isbn, draft.book.seriesName, draft.book.seriesNumber]
+    .some((value) => value != null);
   const confidence = importConfidenceFields(draft?.confidenceNotes ?? "");
   useEffect(() => { form.current?.querySelector<HTMLInputElement>('input[name="title"]')?.focus(); }, []);
   useEffect(() => { if (duplicates) duplicateHeading.current?.focus(); }, [duplicates]);
@@ -212,7 +225,7 @@ function BookEditor({
     if (saving || picking || duplicates) return;
 
     const form = new FormData(event.currentTarget);
-    const input = inputFromForm(form, authors.multiline);
+    const input = inputFromForm(form, authors.multiline, initial, draft !== undefined);
     if (!draft) {
       void persist(input);
       return;
@@ -220,7 +233,8 @@ function BookEditor({
     if (!form.has("import-confirmed")) return;
     try {
       const { authorNames, details } = readImportFields(form, draft);
-      void persist({ ...input, authorNames }, details);
+      const { subtitle, isbn, seriesName, seriesNumber } = draft.book;
+      void persist({ ...input, authorNames, subtitle, isbn, seriesName, seriesNumber }, details);
     } catch (cause) {
       setError(cause instanceof ValidationError ? cause.message : "Check the imported author details.");
     }
@@ -279,18 +293,30 @@ function BookEditor({
         <fieldset disabled={saving || picking || !!duplicates} className="space-y-4">
           <Group title="Identity">
             <Field label={label("Title (required)", "title")} name="title" value={initial?.title} required />
-            <Field label={label("Subtitle", "subtitle")} name="subtitle" value={initial?.subtitle} />
             {draft && <ImportedAuthors draft={draft} label={label} />}
             {!draft && (authors.multiline
               ? <Area label="Authors (one per line)" name="authors" value={authors.value} />
               : <Field label="Authors (comma-separated)" name="authors" value={authors.value} />)}
-            <Field label={label("ISBN", "isbn")} name="isbn" value={initial?.isbn} />
             <Field label={label("Language", "language")} name="language" value={initial?.language} />
             <Field label={label("Publisher", "publisher")} name="publisher" value={initial?.publisher} />
-            <Field label={label("Published year", "publishedYear")} name="publishedYear" type="number" step="any" value={initial?.publishedYear} />
+            <Field label={label("Composed year", "composedYear")} name="composedYear" value={initial?.composedYear}
+              help="Year the original work was written or completed. Use a negative year for BCE and leave unknown years blank." />
+            <Field label={label("Published year (edition)", "publishedYear")} name="publishedYear" value={initial?.publishedYear}
+              help="Publication year of the edition matching this publisher and page count. Use a negative year for BCE." />
+            {unconfirmedEdition && (
+              <div className="text-sm sm:col-span-2">
+                <p>This year has not been confirmed for the recorded edition.</p>
+                {isBookYear(editionYear) && (
+                  <label className="mt-1 flex items-center gap-2">
+                    <input type="checkbox" name="confirmEditionYear" />I confirm this year matches the recorded edition.
+                  </label>
+                )}
+              </div>
+            )}
             <Field label={label("Page count", "pageCount")} name="pageCount" type="number" step="any" value={initial?.pageCount} />
-            <Field label={label("Series name", "series", "seriesName")} name="seriesName" value={initial?.seriesName} />
-            <Field label={label("Series number", "series", "seriesNumber")} name="seriesNumber" type="number" step="any" value={initial?.seriesNumber} />
+            {importHasLegacyFields && (
+              <p className="text-sm sm:col-span-2">Legacy metadata supplied in this import will be retained in backups and exports.</p>
+            )}
           </Group>
           <Group title="Cover">
             <CoverPicker service={covers} currentPath={initial?.coverPath} title={initial?.title ?? "Book"}

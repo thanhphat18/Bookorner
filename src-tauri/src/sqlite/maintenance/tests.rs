@@ -70,7 +70,8 @@ fn restores_wal_database_and_covers_on_fresh_start_and_keeps_only_five_routine_z
                  INSERT INTO book_authors VALUES (1, 1);
                  INSERT INTO reading_positions VALUES (1, 84, '2026-12-02T17:00:00Z');
                  INSERT INTO reading_sessions VALUES ('session', 1, '2026-12-02T17:00:00Z', '2026-12-02T17:25:00Z', 1500, 70, 84);
-                 INSERT INTO reading_session_days VALUES ('session', '2026-12-03', 1500);"
+                 INSERT INTO reading_session_days VALUES ('session', '2026-12-03', 1500);
+                 UPDATE books SET composed_year = -420, published_year = 2020, edition_year_confirmed = 1 WHERE id = 1;"
             ).execute(&pool).await.unwrap();
             assert!(root.join("bookorner.db-wal").metadata().unwrap().len() > 0);
             let migration = root.join("backups/bookorner-before-003-123456-A12345.db");
@@ -142,6 +143,13 @@ fn restores_wal_database_and_covers_on_fresh_start_and_keeps_only_five_routine_z
     async_runtime::block_on(async {
         let pool = database_pool(&app.state::<DbInstances>()).await.unwrap();
         assert_eq!(title(&pool).await, "Original");
+        let years: (i64, i64, bool) = sqlx::query_as(
+            "SELECT composed_year, published_year, edition_year_confirmed FROM books WHERE id = 1",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(years, (-420, 2020, true));
         let restored_activity: (i64, i64, String, i64) = sqlx::query_as(
             "SELECT current_page, end_page, activity_date, reading_session_days.focus_seconds
              FROM reading_positions
@@ -349,6 +357,8 @@ fn exports_full_relational_json_and_escaped_csv_from_disposable_data() {
         let pool = database_pool(&app.state::<DbInstances>()).await.unwrap();
         sqlx::raw_sql(
             "INSERT INTO books(id, title, series_number, review) VALUES (1, 'Book, \"one\"', 1.5, 'markdown'), (2, '=SUM(1)', NULL, NULL);
+             UPDATE books SET subtitle = 'Legacy subtitle', isbn = '9780306406157', series_name = 'Archive',
+                 composed_year = -420, published_year = 2020, edition_year_confirmed = 1 WHERE id = 1;
              INSERT INTO authors(id, name, bio) VALUES (1, 'Vũ, Ada', 'profile');
              INSERT INTO book_authors VALUES (1, 1);
              INSERT INTO tags VALUES (1, 'Fiction', 'genre'), (2, 'Ideas', 'tag');
@@ -380,6 +390,13 @@ fn exports_full_relational_json_and_escaped_csv_from_disposable_data() {
         let tables = &json["tables"];
         assert_eq!(tables.as_object().unwrap().len(), 7);
         assert_eq!(tables["books"][0]["series_number"], 1.5);
+        assert_eq!(tables["books"][0]["subtitle"], "Legacy subtitle");
+        assert_eq!(tables["books"][0]["isbn"], "9780306406157");
+        assert_eq!(tables["books"][0]["series_name"], "Archive");
+        assert_eq!(tables["books"][0]["composed_year"], -420);
+        assert_eq!(tables["books"][0]["published_year"], 2020);
+        assert_eq!(tables["books"][0]["edition_year_confirmed"], 1);
+        assert_eq!(tables["books"][1]["composed_year"], Value::Null);
         assert_eq!(tables["books"][0]["review"], "markdown");
         assert_eq!(tables["books"][1]["subtitle"], Value::Null);
         assert_eq!(tables["authors"][0]["bio"], "profile");
@@ -387,7 +404,16 @@ fn exports_full_relational_json_and_escaped_csv_from_disposable_data() {
         assert_eq!(tables["book_links"][0]["relation"], "sequel");
         let csv = fs::read_to_string(csv_file).unwrap();
         assert!(csv.starts_with("id,title,subtitle,isbn,authors,genres,tags,"));
-        assert!(csv.contains("1,\"Book, \"\"one\"\"\",,,\"Vũ, Ada\",\"Fiction\",\"Ideas\""));
+        assert!(
+            csv.lines()
+                .next()
+                .unwrap()
+                .ends_with("updated_at,composed_year,edition_year_confirmed")
+        );
+        assert!(
+            csv.contains("\"Legacy subtitle\",\"9780306406157\",\"Vũ, Ada\",\"Fiction\",\"Ideas\"")
+        );
+        assert!(csv.lines().nth(1).unwrap().ends_with(",-420,1"));
         assert!(csv.contains("2,\"'=SUM(1)\""));
         assert_eq!(csv.matches("\r\n").count(), 3);
         let mode: String = sqlx::query_scalar("PRAGMA journal_mode")
@@ -460,7 +486,7 @@ fn restores_verified_version_two_backup_and_upgrades_it_on_restart() {
             "SELECT content, relation, (SELECT MAX(version) FROM _sqlx_migrations),
                 (SELECT count(*) FROM reading_positions) FROM notes JOIN book_links USING (book_id)"
         ).fetch_one(&pool).await.unwrap();
-        assert_eq!(survived, ("Old quote".into(), "sequel".into(), 3, 0));
+        assert_eq!(survived, ("Old quote".into(), "sequel".into(), 4, 0));
         assert_eq!(
             backups(root)
                 .iter()
@@ -474,4 +500,157 @@ fn restores_verified_version_two_backup_and_upgrades_it_on_restart() {
         );
         pool.close().await;
     });
+}
+
+async fn version_three_rows(pool: &SqlitePool) -> Vec<Vec<String>> {
+    let mut rows = Vec::new();
+    for query in [
+        "SELECT json_array(id, title, subtitle, isbn, language, publisher, published_year,
+            page_count, series_name, series_number, status, rating, started_on, finished_on,
+            format, source_type, source_detail, location, summary, context, key_takeaway,
+            review, cover_path, created_at, updated_at) FROM books ORDER BY id",
+        "SELECT json_array(id, name, bio, born_year, died_year, nationality) FROM authors ORDER BY id",
+        "SELECT json_array(book_id, author_id) FROM book_authors ORDER BY book_id, author_id",
+        "SELECT json_array(id, name, kind) FROM tags ORDER BY id",
+        "SELECT json_array(book_id, tag_id) FROM book_tags ORDER BY book_id, tag_id",
+        "SELECT json_array(id, book_id, kind, content, page, created_at) FROM notes ORDER BY id",
+        "SELECT json_array(book_id, related_book_id, relation) FROM book_links ORDER BY book_id, related_book_id",
+        "SELECT json_array(rowid, title, authors, summary, context, review, notes) FROM book_search ORDER BY rowid",
+        "SELECT json_array(book_id, current_page, last_opened_at) FROM reading_positions ORDER BY book_id",
+        "SELECT json_array(id, book_id, started_at, ended_at, focus_seconds, start_page, end_page) FROM reading_sessions ORDER BY id",
+        "SELECT json_array(session_id, activity_date, focus_seconds) FROM reading_session_days ORDER BY session_id, activity_date",
+        "SELECT json_array(slot, book_id, draft) FROM reading_timer ORDER BY slot",
+    ] {
+        rows.push(sqlx::query_scalar(query).fetch_all(pool).await.unwrap());
+    }
+    rows
+}
+
+#[test]
+fn upgrades_existing_version_three_data_and_restores_its_zip_without_data_loss() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().join("v003");
+    let restore_root = directory.path().join("restore");
+    let cover = "covers/managed/cover.jpg";
+    let thumb = "covers/thumbs/managed/cover.jpg";
+    for file in [cover, thumb] {
+        let file = root.join(file);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, b"synthetic cover image").unwrap();
+    }
+
+    let (before, v003_zip) = async_runtime::block_on(async {
+        let pool = SqlitePool::connect_with(
+            SqliteConnectOptions::new()
+                .filename(root.join(DATABASE))
+                .create_if_missing(true)
+                .foreign_keys(true)
+                .journal_mode(sqlx::sqlite::SqliteJournalMode::Wal),
+        )
+        .await
+        .unwrap();
+        let mut v003 = crate::sqlite::app_migrator();
+        v003.migrations.to_mut().truncate(3);
+        v003.run(&pool).await.unwrap();
+        sqlx::raw_sql(
+            "INSERT INTO books(id, title, subtitle, isbn, series_name, series_number, published_year, page_count, review, cover_path)
+                VALUES (1, 'Old work', 'Legacy subtitle', '9780306406157', 'Archive', 2.5, 1920, 210, 'A review', 'managed/cover.jpg');
+             INSERT INTO books(id, title) VALUES (2, 'Companion');
+             INSERT INTO authors(id, name) VALUES (7, 'Ada'), (22, 'Grace');
+             INSERT INTO book_authors VALUES (1, 7), (1, 22), (2, 7);
+             INSERT INTO tags(id, name, kind) VALUES (12, 'History', 'genre');
+             INSERT INTO book_tags VALUES (1, 12);
+             INSERT INTO notes(id, book_id, kind, content, page) VALUES
+                (31, 1, 'note', 'A note', 80), (32, 1, 'quote', 'A quote', 84);
+             INSERT INTO book_links VALUES (1, 2, 'companion');
+             INSERT INTO reading_positions VALUES (1, 84, '2026-12-02T17:00:00Z');
+             INSERT INTO reading_sessions VALUES ('saved-session', 1, '2026-12-02T17:00:00Z', '2026-12-02T17:25:00Z', 1500, 70, 84);
+             INSERT INTO reading_session_days VALUES ('saved-session', '2026-12-03', 1500);
+             INSERT INTO reading_timer VALUES (1, 1, '{\"id\":\"pending-session\"}');"
+        ).execute(&pool).await.unwrap();
+        let rows = version_three_rows(&pool).await;
+        let zip = create_backup(&pool, &root, true).await.unwrap();
+        pool.close().await;
+        (rows, PathBuf::from(zip.path))
+    });
+
+    {
+        let app = start(&restore_root);
+        async_runtime::block_on(async {
+            let mut pool = database_pool(&app.state::<DbInstances>()).await.unwrap();
+            restore::restore(&mut pool, &restore_root, &v003_zip)
+                .await
+                .unwrap();
+        });
+        super::release_library_lock(app.handle());
+    }
+
+    for root in [&root, &restore_root] {
+        for _ in 0..2 {
+            let app = start(root);
+            async_runtime::block_on(async {
+                let pool = database_pool(&app.state::<DbInstances>()).await.unwrap();
+                assert_eq!(version_three_rows(&pool).await, before);
+                let years: (i64, Option<i64>, bool) = sqlx::query_as(
+                    "SELECT published_year, composed_year, edition_year_confirmed FROM books WHERE id = 1",
+                )
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+                assert_eq!(years, (1920, None, false));
+                let versions: Vec<i64> = sqlx::query_scalar(
+                    "SELECT version FROM _sqlx_migrations WHERE success ORDER BY version",
+                )
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+                assert_eq!(versions, [1, 2, 3, 4]);
+                let integrity: String = sqlx::query_scalar("PRAGMA integrity_check")
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap();
+                assert_eq!(integrity, "ok");
+                assert!(
+                    sqlx::query("PRAGMA foreign_key_check")
+                        .fetch_optional(&pool)
+                        .await
+                        .unwrap()
+                        .is_none()
+                );
+
+                let before_004: Vec<_> = backups(root)
+                    .into_iter()
+                    .filter(|path| {
+                        path.file_name()
+                            .unwrap()
+                            .to_string_lossy()
+                            .starts_with("bookorner-before-004-")
+                    })
+                    .collect();
+                assert_eq!(before_004.len(), 1);
+                super::migration_backup::verify_integrity(&before_004[0])
+                    .await
+                    .unwrap();
+                let mut backup = super::migration_backup::open_read_only(&before_004[0])
+                    .await
+                    .unwrap();
+                let max_version: i64 =
+                    sqlx::query_scalar("SELECT MAX(version) FROM _sqlx_migrations")
+                        .fetch_one(&mut backup)
+                        .await
+                        .unwrap();
+                assert_eq!(max_version, 3);
+                assert_eq!(
+                    fs::read(root.join(cover)).unwrap(),
+                    b"synthetic cover image"
+                );
+                assert_eq!(
+                    fs::read(root.join(thumb)).unwrap(),
+                    b"synthetic cover image"
+                );
+                pool.close().await;
+            });
+            super::release_library_lock(app.handle());
+        }
+    }
 }

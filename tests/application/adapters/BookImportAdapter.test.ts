@@ -11,8 +11,8 @@ test("adapts the research prompt sample and strips JSON or Markdown tilde fences
   if (sample === undefined) throw new Error("The research prompt must include a JSON example.");
   const draft = adapter.parse("\uFEFF " + "```JSON\r\n" + sample + "\r\n```  ");
   expect(draft.book).toMatchObject({
-    title: "Example Title", subtitle: null, authorNames: ["Jane Doe"], publisher: null, publishedYear: 2015,
-    pageCount: null, seriesName: null, seriesNumber: null,
+    title: "Example Title", authorNames: ["Jane Doe"], publisher: null, publishedYear: 2015,
+    composedYear: null, editionYearConfirmed: false, pageCount: null,
   });
   expect(draft.authors).toEqual([
     { name: "Jane Doe", bio: null, bornYear: 1960, diedYear: null, nationality: "British" },
@@ -68,4 +68,20 @@ test("uses edited form values and includes quotes only when individually selecte
       ],
     },
   });
+});
+
+test("adapts both years and retains legacy metadata in version 1 imports", () => {
+  const input = {
+    schema_version: 1, title: "Early work", subtitle: "Earlier subtitle", isbn: "9780306406157",
+    series: { name: "Archive", number: 2.5 }, composed_year: -520, published_year: 1998,
+  };
+  expect(adapter.parse(JSON.stringify(input)).book).toMatchObject({
+    composedYear: -520, publishedYear: 1998, editionYearConfirmed: false,
+    subtitle: "Earlier subtitle", isbn: "9780306406157", seriesName: "Archive", seriesNumber: 2.5,
+  });
+  for (const field of ["published_year", "composed_year"]) {
+    for (const invalid of [0, -0.5, 10000, "1998"]) {
+      expect(() => adapter.parse(JSON.stringify({ ...input, [field]: invalid }))).toThrow(field);
+    }
+  }
 });

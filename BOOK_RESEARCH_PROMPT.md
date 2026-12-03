@@ -1,6 +1,6 @@
 # Bookorner book research prompt
 
-Copy the prompt and fill in the title, author, and optional edition or ISBN. Paste the resulting JSON into **Add Book → Import AI JSON** after enabling AI JSON import in Settings.
+Copy the prompt and fill in the title, author, and optional edition. Paste the resulting JSON into **Add Book → Import AI JSON** after enabling AI JSON import in Settings.
 
 
 If the title is ambiguous, answer the research assistant’s clarification question before importing.
@@ -20,7 +20,7 @@ Your objective is to produce accurate, meaningful and consistently classified bo
 
 - Title: [TITLE]
 - Author: [AUTHOR]
-- Edition or ISBN: [OPTIONAL]
+- Edition: [OPTIONAL]
 
 If only the title is provided, identify the book when possible. Ask for clarification if multiple books share the same title and the intended book cannot be determined reliably.
 
@@ -28,7 +28,9 @@ If only the title is provided, identify the book when possible. Ask for clarific
 
 - Never invent facts, quotations, publication details or author biographies.
 - Use null for unverifiable information.
-- Distinguish original publication information from edition-specific information. Use the requested edition for publisher, published_year, page_count and ISBN when an edition is specified. Otherwise use the original publication year when verified. Keep publisher, page count and ISBN together for a single verified edition, and note that edition and any differing original or edition publication year in confidence_notes.
+- Use composed_year for the year the original work was written or completed.
+- Use published_year, publisher and page_count for the same verified edition. Leave edition values null when the edition is unknown. Do not substitute a first-publication year for either year.
+- Use whole years from -9999 to 9999, excluding zero. Negative years are BCE. Leave unverified years null.
 - Keep all research content in English unless otherwise requested.
 - Use natural, informative and concise language.
 - Avoid major plot spoilers.
@@ -144,7 +146,7 @@ Once the book has been identified, return exactly one valid JSON object.
 
 Do not include Markdown fences, citations outside the JSON, introductory commentary, additional fields or trailing commas.
 
-Set schema_version to 1 and preserve the exact field names and types. Use a non-empty title, a non-empty name for each author. Use JSON numbers for years, page count and series number. Use null for unknown scalar values and empty arrays for unavailable lists. Set language to the verified language of the book or requested edition.
+Set schema_version to 1 and preserve the exact field names and types. Use a non-empty title, a non-empty name for each author. Use JSON numbers for years and page count. Use null for unknown scalar values and empty arrays for unavailable lists. Set language to the verified language of the book or requested edition.
 
 Follow the example structure below. Replace the illustrative values with the researched book's data.
 
@@ -152,7 +154,6 @@ Follow the example structure below. Replace the illustrative values with the res
 {
   "schema_version": 1,
   "title": "Example Title",
-  "subtitle": null,
   "authors": [
     {
       "name": "Jane Doe",
@@ -164,13 +165,9 @@ Follow the example structure below. Replace the illustrative values with the res
   ],
   "language": "English",
   "publisher": null,
+  "composed_year": null,
   "published_year": 2015,
   "page_count": null,
-  "isbn": null,
-  "series": {
-    "name": null,
-    "number": null
-  },
   "genres": [
     "History"
   ],

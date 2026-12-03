@@ -57,6 +57,15 @@ fn app_migrator() -> Migrator {
             )),
             false,
         ),
+        Migration::new(
+            4,
+            "book_years".into(),
+            MigrationType::ReversibleUp,
+            SqlStr::from_static(include_str!(
+                "../../src/infrastructure/sqlite/migrations/004_book_years.sql"
+            )),
+            false,
+        ),
     ])
 }
 

@@ -2,6 +2,7 @@ import type { Ref } from "react";
 import type { LibraryFacetOptions } from "../../application/ports/LibraryRepository";
 import { librarySortKeys, type LibrarySort, type LibrarySortKey } from "../../application/strategies/LibrarySort";
 import type { BookFilters } from "../../domain/specifications/BookSpecification";
+import { formatBookYear } from "../../lib/bookYear";
 import { formatLabels, sourceTypeLabels, statusLabels } from "./BookPresentation";
 
 export const defaultLibrarySort: LibrarySort = { key: "dateAdded", direction: "desc" };
@@ -36,7 +37,7 @@ export function LibraryControls({ searchInput, search, onSearch, filters, onFilt
     genre: facets.genre.map(({ id, label }) => [id, label]),
     tag: facets.tag.map(({ id, label }) => [id, label]),
     rating: [5, 4, 3, 2, 1].map((rating) => [rating, `${rating} / 5`]),
-    year: facets.year.map((year) => [year, String(year)]),
+    year: facets.year.map((year) => [year, formatBookYear(year)]),
     format: Object.entries(formatLabels),
     source: Object.entries(sourceTypeLabels),
   };

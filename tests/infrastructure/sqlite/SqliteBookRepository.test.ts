@@ -25,11 +25,17 @@ test("sends validated details to the atomic writer and maps the returned identit
 
 test("reads title-only legacy rows and uses a bound ID for details", async () => {
   const { repository, database } = setup();
-  database.select.mockResolvedValue([{ ...identity, title: "Earlier book", authorNamesJson: "[]" }]);
+  database.select.mockResolvedValue([{
+    ...identity, title: "Earlier book", publishedYear: 1980, composedYear: null,
+    editionYearConfirmed: 0, authorNamesJson: "[]",
+  }]);
 
   await expect(repository.findById(identity.id)).resolves.toMatchObject({
     identity,
-    details: { title: "Earlier book", authorNames: [], rating: null, status: "want_to_read" },
+    details: {
+      title: "Earlier book", authorNames: [], rating: null, status: "want_to_read",
+      publishedYear: 1980, composedYear: null, editionYearConfirmed: false,
+    },
   });
   expect(database.select).toHaveBeenCalledWith(expect.stringContaining("WHERE books.id = $1"), [identity.id]);
 });

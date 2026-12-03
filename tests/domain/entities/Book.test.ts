@@ -65,3 +65,32 @@ test("guards names and note pages and preserves their defaults", () => {
   expect(new Note(1, 3, "Note", "2026-12-02").kind).toBe("note");
   expect(() => new Note(1, 3, "Note", "2026-12-02", "note", 1.5)).toThrow(ValidationError);
 });
+
+test("keeps older edition years unconfirmed until explicitly reviewed or changed", () => {
+  const id = { id: 1, createdAt: "2026-12-01", updatedAt: "2026-12-01" };
+  const legacy = Book.restore(id, { title: "Legacy", publishedYear: 1970 });
+  expect(legacy.details).toMatchObject({ publishedYear: 1970, composedYear: null, editionYearConfirmed: false });
+  expect(legacy.revise({ title: "Edited", composedYear: -420 }).details).toMatchObject({
+    publishedYear: 1970, composedYear: -420, editionYearConfirmed: false,
+  });
+  expect(legacy.revise({ title: "Edited", editionYearConfirmed: true }).details.editionYearConfirmed).toBe(true);
+  expect(legacy.revise({ title: "Edited", publishedYear: -100 }).details.editionYearConfirmed).toBe(true);
+  expect(legacy.revise({ title: "Edited", publishedYear: null }).details.editionYearConfirmed).toBe(false);
+
+  const irregular = Book.restore(id, { title: "Legacy", publishedYear: 0 });
+  expect(irregular.revise({ title: "Renamed" }).details.publishedYear).toBe(0);
+  expect(irregular.revise({ title: "Legacy", editionYearConfirmed: true }).details.editionYearConfirmed).toBe(false);
+  expect(() => irregular.revise({ title: "Legacy", publishedYear: 0.5 })).toThrow(/Published year/);
+});
+
+test("validates signed years and allows missing years", () => {
+  expect(Book.create({ title: "Early work", composedYear: -9999, publishedYear: 9999 }).details).toMatchObject({
+    composedYear: -9999, publishedYear: 9999, editionYearConfirmed: true,
+  });
+  expect(Book.create({ title: "Unknown", composedYear: null, publishedYear: null }).details).toMatchObject({
+    composedYear: null, publishedYear: null, editionYearConfirmed: false,
+  });
+  for (const composedYear of [0, 2.5, -10000, 10000, NaN, Infinity]) {
+    expect(() => Book.create({ title: "Invalid", composedYear })).toThrow(/Composed year/);
+  }
+});

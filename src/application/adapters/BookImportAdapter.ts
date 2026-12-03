@@ -49,6 +49,7 @@ export class BookImportAdapter {
       book: {
         title: data.title, subtitle: data.subtitle, authorNames: authors.map(({ name }) => name),
         language: data.language, publisher: data.publisher, publishedYear: data.published_year,
+        composedYear: data.composed_year, editionYearConfirmed: false,
         pageCount: data.page_count, isbn: data.isbn, seriesName: data.series?.name,
         seriesNumber: data.series?.number, summary: data.summary, context: data.context,
       },

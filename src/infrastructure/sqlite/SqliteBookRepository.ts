@@ -6,7 +6,10 @@ import { Book, type BookDetails, type BookIdentity } from "../../domain/entities
 import { StorageError } from "../../domain/errors/StorageError";
 import type { Database } from "./Database";
 
-type BookRow = BookIdentity & Omit<BookDetails, "authorNames"> & { authorNamesJson: string };
+type BookRow = BookIdentity & Omit<BookDetails, "authorNames" | "editionYearConfirmed"> & {
+  authorNamesJson: string;
+  editionYearConfirmed: number;
+};
 type SavedBook = BookIdentity & Pick<BookDetails, "coverPath">;
 type SaveBook = (id: number | null, details: BookDetails, coverChange?: CoverChange) => Promise<SavedBook | null>;
 type SaveImport = (
@@ -23,6 +26,8 @@ const selectBooks = `SELECT books.id, books.created_at AS "createdAt", books.upd
        books.language,
        books.publisher,
        books.published_year AS "publishedYear",
+       books.composed_year AS "composedYear",
+       books.edition_year_confirmed AS "editionYearConfirmed",
        CASE WHEN books.page_count > 0 THEN books.page_count END AS "pageCount",
        books.series_name AS "seriesName",
        books.series_number AS "seriesNumber",
@@ -53,7 +58,9 @@ function fromRow(row: BookRow): Book {
     if (!Array.isArray(names) || !names.every((name) => typeof name === "string")) {
       throw new Error("Invalid stored author names.");
     }
-    return Book.restore({ id, createdAt, updatedAt }, { ...details, authorNames: names });
+    return Book.restore({ id, createdAt, updatedAt }, {
+      ...details, authorNames: names, editionYearConfirmed: details.editionYearConfirmed === 1,
+    });
   } catch (cause) {
     throw new StorageError("Could not read the saved book details.", cause);
   }

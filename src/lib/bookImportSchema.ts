@@ -1,8 +1,9 @@
 import { z } from "zod";
+import { isBookYear } from "../domain/value-objects/PublishedYear";
 
 const requiredText = z.string().trim().min(1, "Enter non-empty text.");
 const unknownText = z.string().trim().nullish();
-const unknownYear = z.number().int().min(-9999).max(9999).refine((year) => year !== 0, "Use a year other than zero.").nullish();
+const unknownYear = z.number().refine(isBookYear, "Enter a whole year from -9999 to 9999, excluding zero.").nullish();
 const list = <T extends z.ZodType>(item: T) => z.array(item).nullish();
 
 const authorSchema = z.strictObject({
@@ -23,7 +24,8 @@ export const bookImportSchema = z.strictObject({
   authors: list(authorSchema),
   language: unknownText,
   publisher: unknownText,
-  published_year: z.number().int().min(1).max(9999).nullish(),
+  published_year: unknownYear,
+  composed_year: unknownYear,
   page_count: z.number().int().positive().nullish(),
   isbn: unknownText,
   series: z.strictObject({ name: unknownText, number: z.number().nonnegative().nullish() }).nullish(),

@@ -323,12 +323,7 @@ mod tests {
                 )
                 .await
                 .unwrap();
-            sqlx::raw_sql(include_str!(
-                "../../../src/infrastructure/sqlite/migrations/001_initial_schema.sql"
-            ))
-            .execute(&pool)
-            .await
-            .unwrap();
+            crate::sqlite::app_migrator().run(&pool).await.unwrap();
 
             let first = save(
                 &pool,
@@ -382,6 +377,87 @@ mod tests {
             ).bind(first.id).fetch_one(&pool).await.unwrap();
             assert_eq!(author, "Grace");
             pool.close().await;
+        });
+    }
+
+    #[test]
+    fn saves_both_years_and_keeps_hidden_metadata_when_editing() {
+        tauri::async_runtime::block_on(async {
+            let pool = SqlitePoolOptions::new()
+                .max_connections(1)
+                .connect_with(SqliteConnectOptions::new().in_memory(true))
+                .await
+                .unwrap();
+            let mut v003 = crate::sqlite::app_migrator();
+            v003.migrations.to_mut().truncate(3);
+            v003.run(&pool).await.unwrap();
+            sqlx::query(
+                "INSERT INTO books(id, title, subtitle, isbn, series_name, series_number, published_year)
+                 VALUES (1, 'Legacy book', 'Old subtitle', '9780306406157', 'Archive', 2.5, 0)",
+            ).execute(&pool).await.unwrap();
+            crate::sqlite::app_migrator().run(&pool).await.unwrap();
+
+            let inserted = save(
+                &pool,
+                None,
+                json!({ "title": "New work", "status": "reading", "publishedYear": 2020,
+                    "composedYear": -420, "editionYearConfirmed": true }),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+            let update = json!({ "title": "Updated", "status": "reading", "publishedYear": 0,
+                "composedYear": 1810, "subtitle": null, "isbn": null, "seriesName": null, "seriesNumber": null });
+            save(&pool, Some(1), update).await.unwrap().unwrap();
+            let legacy: (String, String, String, f64, i64, i64, bool) = sqlx::query_as(
+                "SELECT subtitle, isbn, series_name, series_number, published_year, composed_year,
+                    edition_year_confirmed FROM books WHERE id = 1",
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            assert_eq!(
+                legacy,
+                (
+                    "Old subtitle".into(),
+                    "9780306406157".into(),
+                    "Archive".into(),
+                    2.5,
+                    0,
+                    1810,
+                    false
+                )
+            );
+            let saved: (i64, i64, bool) = sqlx::query_as(
+                "SELECT published_year, composed_year, edition_year_confirmed FROM books WHERE id = ?",
+            ).bind(inserted.id).fetch_one(&pool).await.unwrap();
+            assert_eq!(saved, (2020, -420, true));
+
+            for name in ["publishedYear", "composedYear"] {
+                for bad in [json!(0), json!(0.5), json!(-10000), json!("unknown")] {
+                    let mut update = json!({ "title": "Invalid", "status": "reading",
+                        "publishedYear": 2020, "composedYear": -420, "editionYearConfirmed": true });
+                    update[name] = bad;
+                    assert!(
+                        save(&pool, None, update.clone()).await.is_err(),
+                        "{name}: {update}"
+                    );
+                    assert!(
+                        save(&pool, Some(inserted.id), update.clone())
+                            .await
+                            .is_err(),
+                        "{name}: {update}"
+                    );
+                }
+            }
+            let saved: (String, i64, i64) = sqlx::query_as(
+                "SELECT title, published_year, composed_year FROM books WHERE id = ?",
+            )
+            .bind(inserted.id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            assert_eq!(saved, ("New work".into(), 2020, -420));
         });
     }
 }

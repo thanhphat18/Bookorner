@@ -6,6 +6,7 @@ import type { TagService } from "../../application/services/TagService";
 import type { BookService } from "../../application/services/BookService";
 import type { Book } from "../../domain/entities/Book";
 import { NotFoundError } from "../../domain/errors/NotFoundError";
+import { formatBookYear } from "../../lib/bookYear";
 import type { CoverService } from "../../application/services/CoverService";
 import { BookCover } from "../components/BookCover";
 import { BookMetadata, formatLabels, sourceTypeLabels } from "../components/BookPresentation";
@@ -99,7 +100,6 @@ export default function BookBoardPage({ service, covers, notes, reviews, tags, b
             <BookCover service={covers} path={book.details.coverPath} title={book.details.title} size="full" />
             <div className="min-w-0">
               <h2 className="wrap-break-word text-3xl font-semibold tracking-tight">{book.details.title}</h2>
-              {book.details.subtitle && <p className="mt-1 wrap-break-word text-slate-600 dark:text-slate-300">{book.details.subtitle}</p>}
               <BookMetadata authorNames={book.details.authorNames} status={book.details.status} rating={book.details.rating} />
               <div className="mt-4 flex flex-wrap gap-2">
                 <button type="button" onClick={onRead} className="rounded-lg bg-indigo-700 px-3 py-2 text-sm font-semibold text-white">Open Reading Mode</button>
@@ -132,6 +132,20 @@ export default function BookBoardPage({ service, covers, notes, reviews, tags, b
           </div>
           <section id="book-panel-overview" role="tabpanel" aria-labelledby="book-tab-overview" hidden={tab !== "overview"} tabIndex={0}>
             <div className="mt-4 space-y-5">
+              <dl className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <dt className="font-medium">Composed year</dt>
+                  <dd>{formatBookYear(book.details.composedYear)}</dd>
+                  <dd className="text-sm text-slate-600 dark:text-slate-300">When the original work was written or completed.</dd>
+                </div>
+                <div>
+                  <dt className="font-medium">Published year (edition)</dt>
+                  <dd>{formatBookYear(book.details.publishedYear)}
+                    {book.details.publishedYear !== null && !book.details.editionYearConfirmed && " · Unconfirmed edition year"}
+                  </dd>
+                  <dd className="text-sm text-slate-600 dark:text-slate-300">For the edition matching the recorded publisher and page count.</dd>
+                </div>
+              </dl>
               <OverviewField title="Summary" text={book.details.summary} />
               <OverviewField title="Context" text={book.details.context} />
               {book.details.keyTakeaway && <OverviewField title="Key takeaway" text={book.details.keyTakeaway} />}

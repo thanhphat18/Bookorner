@@ -57,6 +57,8 @@ const BOOK_COLUMNS: &[&str] = &[
     "cover_path",
     "created_at",
     "updated_at",
+    "composed_year",
+    "edition_year_confirmed",
 ];
 
 pub(super) async fn write(

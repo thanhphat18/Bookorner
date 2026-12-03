@@ -1,7 +1,7 @@
 import { ValidationError } from "../errors/ValidationError";
 import { CoverPath } from "../value-objects/CoverPath";
 import { Isbn } from "../value-objects/Isbn";
-import { PublishedYear } from "../value-objects/PublishedYear";
+import { isBookYear, PublishedYear, validateBookYear } from "../value-objects/PublishedYear";
 import { Rating } from "../value-objects/Rating";
 import { ReadingStatus, type ReadingStatusValue } from "../value-objects/ReadingStatus";
 
@@ -16,6 +16,8 @@ export interface BookDetails {
   readonly language: string | null;
   readonly publisher: string | null;
   readonly publishedYear: number | null;
+  readonly composedYear: number | null;
+  readonly editionYearConfirmed: boolean;
   readonly pageCount: number | null;
   readonly seriesName: string | null;
   readonly seriesNumber: number | null;
@@ -74,14 +76,21 @@ export class Book {
     if (!Number.isSafeInteger(identity.id) || identity.id < 1) {
       throw new ValidationError("Book ID must be a positive whole number.");
     }
-    return new Book(Book.validate(input), Object.freeze({ ...identity }));
+    return new Book(Book.validate(input, true), Object.freeze({ ...identity }));
   }
 
   revise(changes: BookInput): Book {
-    return new Book(Book.validate({ ...this.details, ...changes }), this.identity);
+    const publishedYear = changes.publishedYear === undefined
+      ? this.details.publishedYear : changes.publishedYear;
+    const unchangedYear = publishedYear === this.details.publishedYear;
+    const editionYearConfirmed = changes.editionYearConfirmed
+      ?? (unchangedYear ? this.details.editionYearConfirmed : true);
+    return new Book(Book.validate({
+      ...this.details, ...changes, publishedYear, editionYearConfirmed,
+    }, unchangedYear), this.identity);
   }
 
-  private static validate(input: BookInput): BookDetails {
+  private static validate(input: BookInput, preservePublishedYear = false): BookDetails {
     const title = input.title.trim();
     if (!title) throw new ValidationError("Enter a book title.");
 
@@ -117,6 +126,9 @@ export class Book {
       if (name) authorNames.add(name);
     }
 
+    // Migrations never reinterpret edition values already stored by older builds.
+    const publishedYear = input.publishedYear == null ? null
+      : preservePublishedYear ? input.publishedYear : PublishedYear.of(input.publishedYear).value;
     const isbn = optionalText(input.isbn);
     const coverPath = optionalText(input.coverPath);
     return Object.freeze({
@@ -126,7 +138,10 @@ export class Book {
       isbn: isbn === null ? null : Isbn.of(isbn).value,
       language: optionalText(input.language),
       publisher: optionalText(input.publisher),
-      publishedYear: input.publishedYear == null ? null : PublishedYear.of(input.publishedYear).value,
+      publishedYear,
+      composedYear: input.composedYear == null ? null : validateBookYear(input.composedYear, "Composed year"),
+      editionYearConfirmed: publishedYear !== null && isBookYear(publishedYear)
+        && (input.editionYearConfirmed ?? !preservePublishedYear),
       pageCount,
       seriesName: optionalText(input.seriesName),
       seriesNumber,

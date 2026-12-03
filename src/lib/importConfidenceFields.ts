@@ -8,6 +8,7 @@ const aliases = {
   nationality: ["nationality", "nationalities"],
   language: ["language"],
   publisher: ["publisher", "publishing house"],
+  composedYear: ["composed year", "composition year", "year written"],
   publishedYear: ["published year", "publication year", "year published", "publication date"],
   pageCount: ["page count", "pages", "page total", "number of pages"],
   isbn: ["isbn", "isbn10", "isbn13"],
